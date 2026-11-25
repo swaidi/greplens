@@ -13,6 +13,7 @@ import { useTapGestures } from "../gestures";
 import { NeedsSearchModel } from "./ModelPrompt";
 import { onlineStatus, OnlineProblem, OnlineStatus } from "./OnlineAI";
 import AssistantPanel from "./AssistantPanel";
+import InstructionsDialog from "./InstructionsDialog";
 import { MindMapView, MindNode, Question, QuizView } from "./Tools";
 import { HelpButton } from "./Tour";
 
@@ -87,6 +88,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   const [mindMap, setMindMap] = useState<MindNode | null>(null);
   const [quiz, setQuiz] = useState<Question[] | null>(null);
   const [openNote, setOpenNote] = useState<string | null>(null); // a note found by workspace search, opened once its document loads
+  const [showInstructions, setShowInstructions] = useState(false);
   const handleSelect = useCallback((s: Selection | null) => { setSel(s); setMenu(null); }, []);
   const fileRef = useRef<HTMLInputElement>(null);
   const revRef = useRef<HTMLInputElement>(null);
@@ -493,6 +495,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
         <input ref={revRef} type="file" hidden accept=".pdf,.docx,.xlsx,.xlsm,.pptx,.txt,.md,.csv"
           onChange={(e) => { const f = e.target.files?.[0]; if (f && doc) upload(f, doc.id); e.target.value = ""; }} />
         <button className="btn" data-tour="add-doc" onClick={() => fileRef.current?.click()}><IconPlus />{t("addDocument")}</button>
+        <button className="btn" onClick={() => setShowInstructions(true)} title={t("instructionsHint")}>{t("instructionsBtn")}</button>
         {doc && <button className="btn" data-tour="add-rev" onClick={() => revRef.current?.click()}>{t("addRevision")}</button>}
         <span className="grow" />
         {doc && <button className="btn" data-tour="export" onClick={() => download(`/api/documents/${doc.id}/export.docx`)}><IconDownload />{t("exportWord")}</button>}
@@ -576,6 +579,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
         </div>
       )}
 
+      {showInstructions && <InstructionsDialog workspaceId={id} onClose={() => setShowInstructions(false)} />}
       {mindMap && <MindMapView map={mindMap} onJump={jumpToSegment} onClose={() => setMindMap(null)} />}
       {quiz && <QuizView questions={quiz} onJump={jumpToSegment} onClose={() => setQuiz(null)} />}
       {tr && (

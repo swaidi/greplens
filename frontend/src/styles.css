@@ -382,3 +382,4 @@ html[dir="rtl"] .bubble { border-radius: 12px 12px 12px 2px; }
 .link-btn { background: none; border: none; color: var(--accent, #0B6576); cursor: pointer; padding: 0; font: inherit; text-decoration: underline; }
 .ok { color: var(--ok-text, #0B6576); }
 .err-text { color: var(--danger, #B4231F); }
+button.toggle { border: 0; cursor: pointer; }
