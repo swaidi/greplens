@@ -4,17 +4,19 @@ import { Key, useI18n } from "../i18n";
 import { IconDoc } from "../icons";
 import { CategoryPicker } from "./Home";
 import ToolsTab, { MindNode, Question } from "./Tools";
+import CreatePanel from "./CreatePanel";
 
 type Props = { doc: Doc | null; workspace: Workspace | null; segments: Segment[]; notes: Note[]; activeNote: string | null;
   onJump: (segmentId: string | null, page?: number) => void; reloadNotes: () => void; prefill: { text: string; ts: number } | null;
   page: number; sectionRequest: { segment_ids: string[]; title: string; ts: number } | null; redactCount: number;
   onOpenMindMap: (m: MindNode) => void; onOpenQuiz: (q: Question[]) => void;
   /** in Split screen on a narrow or upright screen, the notes list shares this panel as its first tab */
-  notesTab?: React.ReactNode; className?: string };
+  notesTab?: React.ReactNode; className?: string;
+  onJumpDoc: (documentId: string, segmentId: string | null, page?: number) => void };
 
 export default function AssistantPanel(props: Props) {
   const { t } = useI18n();
-  const [tab, setTab] = useState<"notes" | "ask" | "review" | "tools">(props.notesTab ? "notes" : "ask");
+  const [tab, setTab] = useState<"notes" | "ask" | "review" | "tools" | "create">(props.notesTab ? "notes" : "ask");
   const [cats, setCats] = useState<string[]>([]);
   useEffect(() => { if (props.workspace) setCats(props.workspace.categories ?? []); }, [props.workspace?.id]); // eslint-disable-line
   useEffect(() => { if (props.prefill) setTab("ask"); }, [props.prefill]);
@@ -28,8 +30,10 @@ export default function AssistantPanel(props: Props) {
         <button role="tab" aria-selected={tab === "ask"} className={tab === "ask" ? "on" : ""} onClick={() => setTab("ask")}>{t("ask")}</button>
         <button role="tab" aria-selected={tab === "review"} className={tab === "review" ? "on" : ""} onClick={() => setTab("review")}>{t("review")}</button>
         <button role="tab" aria-selected={tab === "tools"} className={tab === "tools" ? "on" : ""} onClick={() => setTab("tools")}>{t("tools")}</button>
+        <button role="tab" aria-selected={tab === "create"} className={tab === "create" ? "on" : ""} onClick={() => setTab("create")}>{t("createTab")}</button>
       </div>
       {tab === "notes" && props.notesTab ? props.notesTab
+        : tab === "create" ? (props.workspace ? <CreatePanel workspace={props.workspace} onJumpDoc={props.onJumpDoc} /> : null)
         : props.doc?.status !== "ready" ? <div className="muted small" style={{ padding: 16 }}>{props.doc ? t("preparing") : t("noDocuments")}</div>
         : tab === "ask" ? <AskTab {...props} cats={cats} setCats={setCats} />
         : tab === "review" ? <ReviewTab {...props} cats={cats} setCats={setCats} />
