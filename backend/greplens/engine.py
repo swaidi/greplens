@@ -154,7 +154,8 @@ def _start(role: str, model_path: str, port: int) -> None:
         args += ["-c", "16384"]
     log = open(data_dir() / "logs" / f"engine-{role}.log", "ab")
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    env = dict(os.environ)
+    from .config import system_env
+    env = system_env()
     if sys.platform != "win32":  # the engine's libraries sit next to it
         env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [os.path.dirname(binary), env.get("LD_LIBRARY_PATH", "")]))
     _procs[role] = subprocess.Popen(args, stdout=log, stderr=log, creationflags=flags, env=env)

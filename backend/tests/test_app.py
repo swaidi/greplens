@@ -510,3 +510,17 @@ def test_models_found_after_skipping_setup(client, tmp_path):
     assert [u["model_id"] for u in info["unfinished"]] == ["bge-m3"]
     assert info["default_folder"] == str(folder)
     save_settings({"models_dir": "", "models": {}})
+
+
+def test_claude_request_has_no_temperature_and_home_folder_expands(client, monkeypatch, tmp_path):
+    import httpx
+    from greplens import online
+    sent = []
+    monkeypatch.setattr(httpx, "post", lambda url, headers=None, json=None, timeout=None: (sent.append(json), httpx.Response(
+        200, json={"content": [{"type": "text", "text": "OK"}], "usage": {}}))[1])
+    online._send("anthropic", "k", "claude-haiku-5-5", [{"role": "user", "content": "Hi"}], max_tokens=20, temperature=0)
+    assert "temperature" not in sent[-1]
+    monkeypatch.setenv("HOME", str(tmp_path))
+    saved = client.patch("/api/settings", json={"models_dir": "~/Dev/GrepLens/models"}).json()["models_dir"]
+    assert saved == str(tmp_path / "Dev" / "GrepLens" / "models")
+    client.patch("/api/settings", json={"models_dir": ""})

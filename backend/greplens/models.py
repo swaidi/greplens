@@ -104,7 +104,7 @@ def _gguf_files() -> list[dict]:
 def default_folder() -> Path:
     """Where models go when the user hasn't chosen: D:\\GrepLens\\Models if there is a D drive, else C."""
     if load_settings().get("models_dir"):
-        return Path(load_settings()["models_dir"])
+        return Path(load_settings()["models_dir"]).expanduser()
     if sys.platform == "win32":
         return Path("D:/GrepLens/Models") if Path("D:/").exists() else Path("C:/GrepLens/Models")
     return Path.home() / "GrepLens" / "models"
@@ -114,7 +114,7 @@ def model_folders() -> list[Path]:
     """The chosen models folder, plus the usual GrepLens\\Models folder on every drive."""
     roots = []
     if load_settings().get("models_dir"):
-        roots.append(Path(load_settings()["models_dir"]))
+        roots.append(Path(load_settings()["models_dir"]).expanduser())
     if sys.platform == "win32":
         for letter in "CDEFG":
             roots.append(Path(f"{letter}:/GrepLens/Models"))
@@ -174,6 +174,7 @@ def detect_existing() -> list[dict]:
 
 def scan_folder(folder: str) -> list[dict]:
     """Remember a folder holding model files and return the models found there and elsewhere."""
+    folder = str(Path(folder.strip()).expanduser())
     if not Path(folder).is_dir():
         raise FileNotFoundError(f"Folder not found: {folder}")
     save_settings({"models_dir": folder})
@@ -221,6 +222,7 @@ def progress() -> dict:
 
 def start_downloads(model_ids: list[str], folder: str) -> dict:
     global _thread
+    folder = str(Path(folder.strip()).expanduser())
     Path(folder).mkdir(parents=True, exist_ok=True)
     save_settings({"models_dir": folder})
     for mid in model_ids:

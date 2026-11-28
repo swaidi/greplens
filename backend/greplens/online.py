@@ -19,7 +19,7 @@ PROVIDERS = {
     "anthropic": {
         "name": "Claude", "company": "Anthropic", "key_url": "https://platform.claude.com/settings/keys",
         "billing_url": "https://platform.claude.com/settings/billing", "base": "https://api.anthropic.com/v1",
-        "steps": ["signIn", "addCredit", "createKey"],
+        "steps": ["signIn", "addCredit", "createKeyClaude"],
     },
     "openai": {
         "name": "ChatGPT", "company": "OpenAI", "key_url": "https://platform.openai.com/api-keys",
@@ -272,7 +272,8 @@ def _send(provider: str, key: str, model: str, messages: list[dict], *, max_toke
     headers = _headers(provider, key)
     if provider == "anthropic":
         system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
-        body = {"model": model, "max_tokens": max_tokens, "temperature": temperature,
+        # newer Claude models decide their own sampling and refuse a temperature setting, so none is sent
+        body = {"model": model, "max_tokens": max_tokens,
                 "messages": [{"role": m["role"], "content": m["content"]} for m in messages if m["role"] != "system"]}
         if system:
             body["system"] = system + ("\nReply with JSON only." if json_mode else "")
@@ -334,7 +335,7 @@ def _post(provider: str, url: str, headers: dict, body: dict) -> httpx.Response:
             continue
         if resp.status_code == 200:
             return resp
-        if resp.status_code == 400 and re.search(r"unsupported|not supported|does not support|unrecognized|unknown|invalid.*(param|argument)",
+        if resp.status_code == 400 and re.search(r"unsupported|not supported|does not support|deprecated|unrecognized|unknown|invalid.*(param|argument)",
                                                  resp.text, re.I):
             raise _Unsupported(resp.text)
         if resp.status_code in (429, 500, 502, 503, 504, 529) and attempt < 2 and not _no_credit(resp.text):

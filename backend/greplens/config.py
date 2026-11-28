@@ -41,6 +41,18 @@ def app_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
+def system_env() -> dict:
+    """Environment for starting other programs (browser, installer): without the packaged app's own library paths."""
+    env = dict(os.environ)
+    if getattr(sys, "frozen", False) and sys.platform.startswith("linux"):
+        original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        if original is not None:
+            env["LD_LIBRARY_PATH"] = original
+        else:
+            env.pop("LD_LIBRARY_PATH", None)
+    return env
+
+
 def resources_dir() -> Path:
     """Folder holding the AI engine and OCR language data (set by the desktop shell)."""
     if os.environ.get("GREPLENS_RESOURCES"):

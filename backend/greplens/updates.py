@@ -18,7 +18,7 @@ from pathlib import Path
 import httpx
 
 from . import __version__
-from .config import REPO, data_dir, load_settings, save_settings
+from .config import REPO, data_dir, load_settings, save_settings, system_env
 
 HEADERS = {"Accept": "application/vnd.github+json", "User-Agent": f"GrepLens/{__version__}"}
 _install: dict = {"status": "idle", "done": 0, "total": 0, "message": ""}
@@ -100,7 +100,7 @@ def _download_and_run(asset_url: str) -> None:
                     _install["done"] += len(chunk)
         if sys.platform != "win32" and not os.environ.get("APPIMAGE"):
             # a .deb needs the system's installer, which asks for the password: hand the file to it
-            subprocess.Popen(["xdg-open", str(target)], start_new_session=True)
+            subprocess.Popen(["xdg-open", str(target)], start_new_session=True, env=system_env())
             _install.update(status="opened", message="The new package opened in the Software installer. Choose Install, "
                             "enter your password, then reopen GrepLens.")
             _log(f"install: opened {target} with the system installer")
@@ -177,6 +177,6 @@ def _replace_appimage(new_file: Path) -> None:
     shell_pid = os.getppid()
     script = (f"sleep 1; kill {shell_pid} {os.getpid()} 2>/dev/null; sleep 2; "
               f"nohup '{str(current).replace(chr(39), '')}' >/dev/null 2>&1 &")
-    subprocess.Popen(["sh", "-c", script], start_new_session=True, stdin=subprocess.DEVNULL,
+    subprocess.Popen(["sh", "-c", script], start_new_session=True, stdin=subprocess.DEVNULL, env=system_env(),
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     _log(f"install: replaced {current}, reopening")

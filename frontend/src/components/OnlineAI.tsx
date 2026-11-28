@@ -114,7 +114,10 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
                 <strong>{i + 1}.</strong> {t(`step_${s}` as Key, { c: p.company, s: p.name })}</span></li>
             ))}
           </ol>
-          <div><button className="btn primary big" onClick={() => openPage(p.key_url)}>{t("getMyKey", { s: p.name })}</button></div>
+          <div className="col" style={{ gap: 4 }}>
+            <div><button className="btn primary big" onClick={() => openPage(p.key_url)}>{t("getMyKey", { s: p.name })}</button></div>
+            <span className="muted small">{t("ifBrowserDoesNotOpen")} <span dir="ltr" style={{ userSelect: "all", fontWeight: 600 }}>{p.key_url}</span></span>
+          </div>
           {p.free_tier && <div className="note-box small">{t("geminiFreeNote")}</div>}
         </>
       )}

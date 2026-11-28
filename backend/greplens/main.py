@@ -4,6 +4,8 @@ from __future__ import annotations
 import mimetypes
 import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import webbrowser
 from contextlib import asynccontextmanager
@@ -75,7 +77,10 @@ def get_settings():
 @app.patch("/api/settings")
 def patch_settings(body: dict):
     allowed = {"language", "engine", "threads", "update_check", "author", "setup_complete", "models_dir", "theme", "view", "pen_mode"}
-    return save_settings({k: v for k, v in body.items() if k in allowed})
+    values = {k: v for k, v in body.items() if k in allowed}
+    if isinstance(values.get("models_dir"), str) and values["models_dir"].strip():
+        values["models_dir"] = str(Path(values["models_dir"].strip()).expanduser())
+    return save_settings(values)
 
 
 @app.get("/api/hardware")
@@ -397,8 +402,17 @@ def open_url(body: dict):
     url = str(body.get("url", ""))
     if url not in online.ALLOWED_URLS:
         raise HTTPException(400, "This address can't be opened from GrepLens.")
-    import webbrowser
-    webbrowser.open(url)
+    try:
+        if sys.platform.startswith("linux"):
+            from .config import system_env
+            subprocess.Popen(["xdg-open", url], env=system_env(), start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        else:
+            import webbrowser
+            if not webbrowser.open(url):
+                return {"ok": False}
+    except OSError:
+        return {"ok": False}
     return {"ok": True}
 
 
