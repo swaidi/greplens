@@ -4,6 +4,8 @@ import { Key, useI18n } from "../i18n";
 import { IconBack, IconTrash } from "../icons";
 import type { View } from "../App";
 import type { Existing } from "./Setup";
+import PenTest from "./PenTest";
+import { HelpButton } from "./Tour";
 import { applyTheme, Theme } from "../theme";
 import { Update, UpdateOffer } from "./Home";
 import { OnlineSettings } from "./OnlineAI";
@@ -16,7 +18,7 @@ type ModelsInfo = { installed: Record<string, { name: string; path: string; sour
 type DlProgress = { items: Record<string, { status: string; done_bytes: number; total: number; message: string }> };
 type Settings = { theme?: Theme; view?: "split" | "margin" | "page"; language: string; update_check: boolean; author: string; models_dir: string; engine: string };
 type Term = { id: string; en: string; ar: string };
-const SECTIONS: Key[] = ["aiService", "deviceModels", "appearance", "language", "reviewCategories", "glossary", "updates", "about"];
+const SECTIONS: Key[] = ["aiService", "deviceModels", "appearance", "language", "reviewCategories", "glossary", "penTest", "updates", "about"];
 const roleOf = (e: Existing) => (e as Existing & { role?: string }).role ?? "";
 const ROLE: Record<string, Key> = { fast: "feat_qa", review: "feat_review", embed: "feat_search" };
 
@@ -74,10 +76,12 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
       <header className="topbar">
         <button className="btn" onClick={() => go(back)}><IconBack />{t("back")}</button>
         <h1 style={{ fontSize: 18 }}>{t("settings")}</h1>
+        <span className="grow" />
+        <HelpButton />
       </header>
       <div className="page" style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "flex-start", gap: 24 }}>
         <nav className="settings-nav" aria-label={t("settings")}>
-          {SECTIONS.map((s) => <button key={s} className={section === s ? "on" : ""} onClick={() => setSection(s)}>{t(s)}</button>)}
+          {SECTIONS.map((s) => <button key={s} data-tour={`set-${s}`} className={section === s ? "on" : ""} onClick={() => setSection(s)}>{t(s)}</button>)}
         </nav>
         <section className="card col" style={{ flex: "999 1 560px", minWidth: 0, padding: "24px 26px", gap: 16 }}>
           {section !== "aiService" && <h2 style={{ fontSize: 20 }}>{t(section)}</h2>}
@@ -260,6 +264,8 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
               <span className="muted small">{t("version")}: {version || update?.current || "—"}</span>
             </>
           )}
+
+          {section === "penTest" && <PenTest />}
 
           {section === "about" && settings && (
             <>

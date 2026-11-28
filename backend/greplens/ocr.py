@@ -13,7 +13,7 @@ import re
 import sys
 from pathlib import Path
 
-import pymupdf
+from .lazy import pymupdf
 
 from .config import resources_dir
 

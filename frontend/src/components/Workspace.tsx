@@ -14,6 +14,7 @@ import { NeedsSearchModel } from "./ModelPrompt";
 import { onlineStatus, OnlineProblem, OnlineStatus } from "./OnlineAI";
 import AssistantPanel from "./AssistantPanel";
 import { MindMapView, MindNode, Question, QuizView } from "./Tools";
+import { HelpButton } from "./Tour";
 
 export type Selection = { page: number; rects: number[][]; quote: string; segment_id: string | null; start: number | null;
   end: number | null; x: number; y: number };
@@ -218,7 +219,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   // a pen used without the Pen tool: its ink is saved a moment after the last stroke
   useEffect(() => {
     if (penOn || !Object.values(pending).some((x) => x.length)) return;
-    const timer = setTimeout(commitInk, 1600);
+    const timer = setTimeout(commitInk, 3000); // long enough for the second half of an X
     return () => clearTimeout(timer);
   }, [pending, penOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -368,7 +369,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                 {t("outline")}</button>
               {doc.kind === "pdf" && <span>{t("page")} <strong>{pageInfo[0]}</strong> / {pageInfo[1] || doc.pages}</span>}
               {doc.kind === "pdf" && !penOn && (
-                <button className="btn" onClick={() => { setPenOn(true); setSel(null); }} title={t("penHint")}>
+                <button className="btn" data-tour="pen" onClick={() => { setPenOn(true); setSel(null); }} title={t("penHint")}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
                   {t("penTool")}</button>
               )}
@@ -383,18 +384,18 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                   <span className="muted small">{t("penHint")}</span>
                 </div>
               )}
-              <button className="btn icon-only" aria-label={t("undo")} title={`${t("undo")} (Ctrl+Z)`} disabled={!(penOn ? penPast.current.length : history.canUndo())}
+              <button className="btn icon-only" data-tour="undo" aria-label={t("undo")} title={`${t("undo")} (Ctrl+Z)`} disabled={!(penOn ? penPast.current.length : history.canUndo())}
                 onClick={undo}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5" /><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" /></svg></button>
               <button className="btn icon-only" aria-label={t("redo")} title={`${t("redo")} (Ctrl+Y)`} disabled={!(penOn ? penFuture.current.length : history.canRedo())}
                 onClick={redo}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5" /><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" /></svg></button>
-              <select className="input view-pick" value={view} aria-label={t("notesView")} title={t("notesView")}
+              <select data-tour="view" className="input view-pick" value={view} aria-label={t("notesView")} title={t("notesView")}
                 onChange={(e) => setView(e.target.value as NotesView)}>
                 <option value="split">{t("viewSplit")}</option>
                 <option value="margin">{t("viewMargin")}</option>
                 <option value="page">{t("viewPage")}</option>
               </select>
               {doc.kind === "pdf" && (
-                <select className="input view-pick" value={penMode} aria-label={t("penMode")} title={t("penModeHint")}
+                <select data-tour="pen-mode" className="input view-pick" value={penMode} aria-label={t("penMode")} title={t("penModeHint")}
                   onChange={(e) => setPenMode(e.target.value as PenMode)}>
                   <option value="draw">{t("penDraws")}</option>
                   <option value="highlight">{t("penHighlights")}</option>
@@ -469,7 +470,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
         <button className="brand" onClick={() => go({ name: "home" })} aria-label={t("home")}><Logo />GrepLens</button>
         <strong title={t("workspace")} style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ws?.name}</strong>
         {online?.source === "online" && ws && (
-          <button className={`btn ${ws.local_only ? "soft" : ""} lock-btn`} aria-pressed={!!ws.local_only}
+          <button data-tour="lock" className={`btn ${ws.local_only ? "soft" : ""} lock-btn`} aria-pressed={!!ws.local_only}
             title={ws.local_only ? t("keptLocalHint") : t("goesOnlineHint", { s: online.provider_name ?? "" })}
             onClick={async () => setWs({ ...ws, ...(await api.patch<Workspace>(`/api/workspaces/${ws.id}`, { local_only: ws.local_only ? 0 : 1 })) })}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -477,7 +478,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
             {ws.local_only ? t("keptLocal") : t("usesOnline", { s: online.provider_name ?? "" })}</button>
         )}
         <div style={{ position: "relative" }}>
-          <button className="btn soft" onClick={(e) => { e.stopPropagation(); setDocMenu(!docMenu); }} disabled={!docs.length}>
+          <button className="btn soft" data-tour="doc-pick" onClick={(e) => { e.stopPropagation(); setDocMenu(!docMenu); }} disabled={!docs.length}>
             <IconDoc />{doc?.filename ?? t("noDocuments").split(".")[0]}<IconChevron /></button>
           {docMenu && (
             <div className="ctx-menu" style={{ position: "absolute", top: 40, insetInlineStart: 0 }}>
@@ -489,15 +490,16 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
           onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
         <input ref={revRef} type="file" hidden accept=".pdf,.docx,.xlsx,.xlsm,.pptx,.txt,.md,.csv"
           onChange={(e) => { const f = e.target.files?.[0]; if (f && doc) upload(f, doc.id); e.target.value = ""; }} />
-        <button className="btn" onClick={() => fileRef.current?.click()}><IconPlus />{t("addDocument")}</button>
-        {doc && <button className="btn" onClick={() => revRef.current?.click()}>{t("addRevision")}</button>}
+        <button className="btn" data-tour="add-doc" onClick={() => fileRef.current?.click()}><IconPlus />{t("addDocument")}</button>
+        {doc && <button className="btn" data-tour="add-rev" onClick={() => revRef.current?.click()}>{t("addRevision")}</button>}
         <span className="grow" />
-        {doc && <button className="btn" onClick={() => download(`/api/documents/${doc.id}/export.docx`)}><IconDownload />{t("exportWord")}</button>}
+        {doc && <button className="btn" data-tour="export" onClick={() => download(`/api/documents/${doc.id}/export.docx`)}><IconDownload />{t("exportWord")}</button>}
         <button className="btn" onClick={() => download(`/api/workspaces/${id}/package`)}><IconShare />{t("sharePkg")}</button>
         <div className="seg" role="group" aria-label={t("language")}>
           <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>EN</button>
           <button className={lang === "ar" ? "on" : ""} onClick={() => setLang("ar")}>عربي</button>
         </div>
+        <HelpButton />
         <button className="icon-btn" aria-label={t("settings")} onClick={() => go({ name: "settings", back: { name: "workspace", id } })}><IconGear /></button>
       </header>
       <OnlineProblem />

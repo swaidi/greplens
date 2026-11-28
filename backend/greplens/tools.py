@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 
-import pymupdf
+from .lazy import pymupdf
 
 from . import db, llm, translate
 from .ingest import segments_of, view_path

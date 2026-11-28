@@ -1,11 +1,13 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { api } from "./api";
 import { I18n, Lang, translator } from "./i18n";
 import { applyTheme, Theme } from "./theme";
 import Home from "./components/Home";
-import Setup from "./components/Setup";
-import Settings from "./components/Settings";
-import WorkspaceView from "./components/Workspace";
+import Tour from "./components/Tour";
+// loaded when first opened, so the start screen appears sooner
+const Setup = lazy(() => import("./components/Setup"));
+const Settings = lazy(() => import("./components/Settings"));
+const WorkspaceView = lazy(() => import("./components/Workspace"));
 
 export type View = { name: "home" } | { name: "setup" } | { name: "settings"; back?: View } | { name: "workspace"; id: string };
 
@@ -13,11 +15,12 @@ export default function App() {
   const [lang, setLangState] = useState<Lang>("en");
   const [view, setView] = useState<View | null>(null);
   const [error, setError] = useState("");
+  const [tourSeen, setTourSeen] = useState(true);
 
   useEffect(() => {
     applyTheme("system");
-    api.get<{ language: Lang; setup_complete: boolean; theme: Theme }>("/api/settings")
-      .then((s) => { applyTheme(s.theme); setLangState(s.language === "ar" ? "ar" : "en"); setView(s.setup_complete ? { name: "home" } : { name: "setup" }); })
+    api.get<{ language: Lang; setup_complete: boolean; theme: Theme; tour_seen?: boolean }>("/api/settings")
+      .then((s) => { applyTheme(s.theme); setTourSeen(!!s.tour_seen); setLangState(s.language === "ar" ? "ar" : "en"); setView(s.setup_complete ? { name: "home" } : { name: "setup" }); })
       .catch((e) => setError(String(e)));
   }, []);
 
@@ -35,10 +38,13 @@ export default function App() {
   if (!view) return null;
   return (
     <I18n.Provider value={i18n}>
+      <Suspense fallback={null}>
       {view.name === "setup" && <Setup onDone={() => setView({ name: "home" })} />}
       {view.name === "home" && <Home go={setView} />}
       {view.name === "settings" && <Settings go={setView} back={view.back ?? { name: "home" }} />}
       {view.name === "workspace" && <WorkspaceView id={view.id} go={setView} />}
+      </Suspense>
+      <Tour firstRun={!tourSeen && view.name === "home"} onSeen={() => setTourSeen(true)} />
     </I18n.Provider>
   );
 }

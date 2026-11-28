@@ -59,7 +59,7 @@ export default function NotesPanel({ notes, numbers, active, onActive, onJump, r
     && (!words.length || words.every((w) => haystack(n).includes(w))));
 
   return (
-    <aside className={className ?? "notes-pane"} aria-label={t("notes")}>
+    <aside data-tour="notes" className={className ?? "notes-pane"} aria-label={t("notes")}>
       <div className="row" style={{ justifyContent: "space-between" }}>
         <h3 style={{ fontSize: 15 }}>{t("notes")} <span className="muted" style={{ fontWeight: 500 }}>· {shown.length}</span></h3>
         {onAdd && <button className="icon-btn" aria-label={t("pageNote")} title={t("pageNote")}

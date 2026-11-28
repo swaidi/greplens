@@ -39,8 +39,13 @@ def main() -> None:
         "--copy-metadata", "chromadb", "--copy-metadata", "llama-index-core", "--copy-metadata", "opentelemetry-sdk",
         "--hidden-import", "tiktoken_ext.openai_public", "--hidden-import", "tiktoken_ext", "--collect-data", "tiktoken",
         "--hidden-import", "pymupdf", "--hidden-import", "openpyxl",
+        "--hidden-import", "docx", "--collect-submodules", "docx",  # loaded on first use (greplens.lazy)
         "--exclude-module", "torch", "--exclude-module", "tensorflow", "--exclude-module", "matplotlib",
     ]
+    # never used by GrepLens; leaving them out makes the download smaller and the start faster
+    for unused in ("uvloop", "watchfiles", "hf_xet", "pytest", "_pytest", "kubernetes", "IPython", "tkinter",
+                   "onnxruntime", "tokenizers", "transformers", "pandas", "scipy", "sympy", "notebook", "jupyter_client"):
+        args += ["--exclude-module", unused]
     if sys.platform == "win32":
         args += ["--noconsole", "--collect-all", "winrt"]  # Windows handwriting recognizer bindings
     args.append("run_backend.py")

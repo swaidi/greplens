@@ -4,6 +4,7 @@ import { useI18n } from "../i18n";
 import { IconDownload, IconGear, Logo } from "../icons";
 import { OnlineProblem } from "./OnlineAI";
 import type { View } from "../App";
+import { HelpButton } from "./Tour";
 
 export type Update = { checked?: boolean; available?: boolean; latest?: string; asset?: string | null; error?: string; current?: string };
 type Install = { status: string; done: number; total: number; message: string };
@@ -106,6 +107,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
       <header className="topbar">
         <span className="brand"><Logo />GrepLens{version && <span className="muted small" style={{ fontWeight: 500, marginInlineStart: 6 }}>{version}</span>}</span>
         <span className="grow" />
+        <HelpButton />
         <button className="icon-btn" aria-label={t("settings")} onClick={() => go({ name: "settings" })}><IconGear /></button>
       </header>
       <OnlineProblem />
@@ -118,8 +120,8 @@ export default function Home({ go }: { go: (v: View) => void }) {
           </div>
           <input ref={fileRef} type="file" accept=".greplens,.zip" hidden
             onChange={(e) => { const f = e.target.files?.[0]; if (f) importPkg(f); e.target.value = ""; }} />
-          <button className="btn big" onClick={() => fileRef.current?.click()}><IconDownload />{t("importPackage")}</button>
-          <button className="btn big primary" onClick={() => { setName(""); setCats(["general"]); setCreating(true); }}>+ {t("newWorkspace")}</button>
+          <button className="btn big" data-tour="import" onClick={() => fileRef.current?.click()}><IconDownload />{t("importPackage")}</button>
+          <button className="btn big primary" data-tour="new-ws" onClick={() => { setName(""); setCats(["general"]); setCreating(true); }}>+ {t("newWorkspace")}</button>
         </div>
         {message && <div className="card small">{message}</div>}
         {items.length === 0 && <div className="card muted">{t("noWorkspaces")}</div>}

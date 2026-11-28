@@ -139,7 +139,7 @@ function AskTab({ doc, cats, setCats, onJump, reloadNotes, notes, activeNote, pr
       </div>
       <div className="row" style={{ padding: "12px 14px", borderTop: "1px solid var(--line)", alignItems: "flex-end" }}>
         <label className="grow"><span className="sr">{t("askPlaceholder")}</span>
-          <textarea ref={inputRef} className="input ask-input" rows={2} dir="auto" placeholder={t("askPlaceholder")} value={question}
+          <textarea ref={inputRef} data-tour="ask" className="input ask-input" rows={2} dir="auto" placeholder={t("askPlaceholder")} value={question}
             onChange={(e) => {
               setQuestion(e.target.value);
               const el = e.target;  // grow with the text, up to about half the panel

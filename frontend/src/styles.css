@@ -339,7 +339,7 @@ html[dir="rtl"] .bubble { border-radius: 12px 12px 12px 2px; }
 .sticky-icon.query { background: #BFDDFB; border-color: #7FB2E8; }
 .sticky-icon:hover { filter: brightness(.96); }
 .place-layer { position: absolute; inset: 0; z-index: 30; cursor: crosshair; background: rgba(11,101,118,.06); }
-.pen-near .pdf-page { touch-action: none; }
+.pen-near .pdf-page, .pen-ready .pdf-page { touch-action: none; }
 .hit-text .mark, .hit-text .badge, .hit-text .sticky, .hit-text .sticky-icon, .hit-text .ink-layer { pointer-events: none !important; }
 @media (pointer: coarse) { .sticky-icon { height: 30px; padding: 0 8px; font-size: 12px; } .sticky-btn { width: 40px; height: 40px; } }
 
@@ -359,3 +359,21 @@ html[dir="rtl"] .bubble { border-radius: 12px 12px 12px 2px; }
   border-bottom: 1px solid #F3B8B0; }
 :root[data-theme="dark"] .online-problem { background: #4A2622; color: #FFD9D3; border-color: #6B3530; }
 .lock-btn { white-space: nowrap; }
+
+/* Tutorial */
+.help-btn { font-weight: 700; font-size: 16px; }
+.tour-back { position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,.35); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.tour-list { max-width: 460px; width: 100%; max-height: calc(100vh - 32px); overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.tour-list .mode-card { padding-top: 9px; padding-bottom: 9px; }
+.tour-layer { position: fixed; inset: 0; z-index: 90; }
+.tour-click { position: absolute; inset: 0; }
+.tour-dim { position: absolute; inset: 0; background: rgba(0,0,0,.4); pointer-events: none; }
+.tour-spot { position: fixed; border-radius: 10px; box-shadow: 0 0 0 9999px rgba(0,0,0,.4); outline: 2px solid var(--accent, #2F6FDE); pointer-events: none; transition: all .2s ease; }
+.tour-card { z-index: 91; gap: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.25); }
+
+/* Pen test */
+.pen-test { position: relative; height: 260px; border: 1px dashed var(--line, #ccc); border-radius: 12px; touch-action: none; user-select: none; overflow: hidden; background: var(--soft2, #f6f7f9); }
+.pen-test svg { position: absolute; inset: 0; }
+.pen-test-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.pen-test-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.pen-test-info { display: flex; flex-direction: column; gap: 4px; }

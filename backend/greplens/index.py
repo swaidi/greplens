@@ -4,43 +4,53 @@ from __future__ import annotations
 import re
 from functools import lru_cache
 
-import chromadb
-from chromadb.config import Settings as ChromaSettings
-from llama_index.core import StorageContext, VectorStoreIndex
-from llama_index.core.base.embeddings.base import BaseEmbedding
-from llama_index.core.schema import TextNode
-from llama_index.core.vector_stores import ExactMatchFilter, MetadataFilters
-from llama_index.vector_stores.chroma import ChromaVectorStore
-
 from . import llm
 from .config import data_dir
 
+# Chroma and LlamaIndex are large: they are loaded the first time a document is indexed or searched,
+# so GrepLens opens faster and uses less memory until then.
 CHUNK_CHARS = 1400
 
 
-class EngineEmbedding(BaseEmbedding):
-    """BGE-M3 served by the local engine. BGE-M3 needs no query instruction."""
+@lru_cache(maxsize=1)
+def _embedding_class():
+    from llama_index.core.base.embeddings.base import BaseEmbedding
 
-    def _get_query_embedding(self, query: str) -> list[float]:
-        return llm.embed([query])[0]
+    class EngineEmbedding(BaseEmbedding):
+        """BGE-M3 served by the local engine. BGE-M3 needs no query instruction."""
 
-    def _get_text_embedding(self, text: str) -> list[float]:
-        return llm.embed([text])[0]
+        def _get_query_embedding(self, query: str) -> list[float]:
+            return llm.embed([query])[0]
 
-    def _get_text_embeddings(self, texts: list[str]) -> list[list[float]]:
-        return llm.embed(texts)
+        def _get_text_embedding(self, text: str) -> list[float]:
+            return llm.embed([text])[0]
 
-    async def _aget_query_embedding(self, query: str) -> list[float]:
-        return self._get_query_embedding(query)
+        def _get_text_embeddings(self, texts: list[str]) -> list[list[float]]:
+            return llm.embed(texts)
+
+        async def _aget_query_embedding(self, query: str) -> list[float]:
+            return self._get_query_embedding(query)
+
+        async def _aget_text_embedding(self, text: str) -> list[float]:
+            return self._get_text_embedding(text)
+
+    return EngineEmbedding
+
+
+def EngineEmbedding(**kwargs):
+    return _embedding_class()(**kwargs)
 
 
 @lru_cache(maxsize=1)
 def _client():
+    import chromadb
+    from chromadb.config import Settings as ChromaSettings
     return chromadb.PersistentClient(path=str(data_dir() / "index"),
                                      settings=ChromaSettings(anonymized_telemetry=False))
 
 
-def _store(workspace_id: str) -> ChromaVectorStore:
+def _store(workspace_id: str):
+    from llama_index.vector_stores.chroma import ChromaVectorStore
     collection = _client().get_or_create_collection(f"ws_{workspace_id}", metadata={"hnsw:space": "cosine"})
     return ChromaVectorStore(chroma_collection=collection)
 
@@ -61,6 +71,8 @@ def build_chunks(segments: list[dict]) -> list[dict]:
 
 
 def index_document(workspace_id: str, document_id: str, segments: list[dict], progress=None) -> int:
+    from llama_index.core import StorageContext, VectorStoreIndex
+    from llama_index.core.schema import TextNode
     chunks = build_chunks(segments)
     nodes = [TextNode(text=c["text"], id_=f"{document_id}-{i}", metadata={
         "gl_doc": document_id, "page": c["page"], "location": c["location"],
@@ -88,6 +100,8 @@ def _terms(text: str) -> set[str]:
 
 
 def retrieve(workspace_id: str, document_id: str, query: str, k: int = 6) -> list[dict]:
+    from llama_index.core import VectorStoreIndex
+    from llama_index.core.vector_stores import ExactMatchFilter, MetadataFilters
     index = VectorStoreIndex.from_vector_store(_store(workspace_id), embed_model=EngineEmbedding())
     retriever = index.as_retriever(similarity_top_k=k * 3, filters=MetadataFilters(
         filters=[ExactMatchFilter(key="gl_doc", value=document_id)]))

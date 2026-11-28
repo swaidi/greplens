@@ -15,6 +15,7 @@ Pause/resume: the position is stored after each section; resuming restarts from 
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 import re
 import threading
 import traceback
@@ -22,7 +23,7 @@ from collections import defaultdict
 from difflib import SequenceMatcher
 from typing import TypedDict
 
-from langgraph.graph import END, START, StateGraph
+END = "__end__"  # langgraph.graph.END; LangGraph itself is loaded when a review starts
 
 from .. import db, engine, llm, profiles
 from ..ingest import segments_of
@@ -198,7 +199,13 @@ def finalize(state: ReviewState) -> ReviewState:
     return {}
 
 
+@lru_cache(maxsize=1)
+def _compiled():
+    return _graph()
+
+
 def _graph():
+    from langgraph.graph import START, StateGraph
     graph = StateGraph(ReviewState)
     for name, fn in [("prepare", prepare), ("review_section", review_section), ("verify_section", verify_section),
                      ("cross_checks", cross_checks), ("finalize", finalize)]:
@@ -212,7 +219,6 @@ def _graph():
     return graph.compile()
 
 
-GRAPH = _graph()
 
 
 # ------------------------------------------------------------------ public API
@@ -229,7 +235,7 @@ def _launch(review_id: str, document_id: str) -> None:
         doc = db.get("documents", document_id)
         online.set_workspace(doc["workspace_id"] if doc else None)
         try:
-            GRAPH.invoke({"review_id": review_id, "document_id": document_id}, {"recursion_limit": 100_000})
+            _compiled().invoke({"review_id": review_id, "document_id": document_id}, {"recursion_limit": 100_000})
             if db.get("reviews", review_id)["status"] == "pausing":
                 db.update("reviews", review_id, {"status": "paused", "message": "Paused"})
         except Exception as exc:

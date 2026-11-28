@@ -10,16 +10,12 @@ from __future__ import annotations
 import io
 import re
 
-import docx
-from docx.enum.text import WD_COLOR_INDEX
-from docx.shared import Pt
 
 from . import db
 from .ingest import original_path, segments_of
 from .review import locate, normalize
 
-HIGHLIGHT = {"yellow": WD_COLOR_INDEX.YELLOW, "green": WD_COLOR_INDEX.BRIGHT_GREEN, "blue": WD_COLOR_INDEX.TURQUOISE,
-             "pink": WD_COLOR_INDEX.PINK, "orange": WD_COLOR_INDEX.YELLOW}
+HIGHLIGHT = {"yellow": "YELLOW", "green": "BRIGHT_GREEN", "blue": "TURQUOISE", "pink": "PINK", "orange": "YELLOW"}
 
 
 def _items(document_id: str) -> list[dict]:
@@ -56,6 +52,7 @@ def export(document_id: str) -> tuple[bytes, str]:
 
 
 def _annotate_word(path, items) -> bytes:
+    import docx
     document = docx.Document(path)
     paragraphs = [p for p in document.paragraphs if p.text.strip()]
     for cell_par in (p for t in document.tables for row in t.rows for c in row.cells for p in c.paragraphs):
@@ -74,6 +71,8 @@ def _annotate_word(path, items) -> bytes:
 
 
 def _build_copy(doc: dict, items: list[dict]) -> bytes:
+    import docx
+    from docx.shared import Pt
     document = docx.Document()
     style = document.styles["Normal"]
     style.font.name, style.font.size = "Calibri", Pt(11)
@@ -107,6 +106,7 @@ def _build_copy(doc: dict, items: list[dict]) -> bytes:
 
 
 def _write_with_comments(document, paragraph, text: str, items: list[dict]) -> None:
+    from docx.enum.text import WD_COLOR_INDEX
     """Split the paragraph so each quoted phrase is its own run carrying the comment."""
     spans = []
     lower = text.lower()
@@ -126,7 +126,7 @@ def _write_with_comments(document, paragraph, text: str, items: list[dict]) -> N
         if item["mark"] == "underline":
             run.underline = True
         elif item["mark"] == "highlight":
-            run.font.highlight_color = HIGHLIGHT.get(item["color"] or "yellow", WD_COLOR_INDEX.YELLOW)
+            run.font.highlight_color = getattr(WD_COLOR_INDEX, HIGHLIGHT.get(item["color"] or "yellow", "YELLOW"))
         _comment(document, run, item["text"], item)
         cursor = end
     if cursor < len(text) or not paragraph.runs:

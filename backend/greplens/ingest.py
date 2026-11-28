@@ -11,7 +11,7 @@ import threading
 import traceback
 from pathlib import Path
 
-import pymupdf
+from .lazy import pymupdf
 
 from . import db, extract, index, ocr
 from .config import data_dir

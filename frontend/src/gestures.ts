@@ -1,29 +1,122 @@
 import { useEffect } from "react";
 import type { InkStroke } from "./api";
 
+export type PointerKind = "pen" | "touch" | "mouse";
+
 /**
- * A scratch-out: a quick back-and-forth scribble, like crossing something out on paper.
- * Points are page fractions; w and h turn them into screen pixels.
+ * What touched the screen. Some systems (Linux in particular) report a pen as a mouse;
+ * a real mouse press has pressure 0.5 and no tilt, a pen usually has other values.
  */
-export function isScratch(points: number[][], w: number, h: number): boolean {
-  if (points.length < 8) return false;
-  const px = points.map(([x, y]) => [x * w, y * h]);
-  const xs = px.map((p) => p[0]), ys = px.map((p) => p[1]);
-  const bw = Math.max(...xs) - Math.min(...xs), bh = Math.max(...ys) - Math.min(...ys);
-  if (Math.max(bw, bh) < 14) return false;
-  const horizontal = bw >= bh; // reversals are counted along the longer side
-  let turns = 0, dir = 0, run = 0, length = 0;
-  for (let i = 1; i < px.length; i++) {
-    const d = horizontal ? px[i][0] - px[i - 1][0] : px[i][1] - px[i - 1][1];
-    length += Math.hypot(px[i][0] - px[i - 1][0], px[i][1] - px[i - 1][1]);
-    if (Math.abs(d) < 0.5) continue;
-    const s = Math.sign(d);
-    if (dir && s !== dir && run > 6) { turns++; run = 0; }
-    if (s !== dir) run = 0;
-    run += Math.abs(d);
-    dir = s;
-  }
-  return turns >= 4 && length > 2.5 * Math.max(bw, bh);
+export function pointerKind(e: { pointerType: string; pressure: number; tiltX?: number; tiltY?: number }): PointerKind {
+  if (e.pointerType === "pen") return "pen";
+  if (e.pointerType === "touch") return "touch";
+  if (e.pressure > 0 && Math.abs(e.pressure - 0.5) > 0.001) return "pen";
+  if (e.tiltX || e.tiltY) return "pen";
+  return "mouse";
+}
+
+const toPx = (pts: number[][], w: number, h: number) => pts.map(([x, y]) => [x * w, y * h]);
+
+/** A fairly straight stroke: one half of an X. Points are page fractions; w and h turn them into pixels. */
+export function isLine(points: number[][], w: number, h: number): boolean {
+  if (points.length < 2) return false;
+  const px = toPx(points, w, h);
+  let length = 0;
+  for (let i = 1; i < px.length; i++) length += Math.hypot(px[i][0] - px[i - 1][0], px[i][1] - px[i - 1][1]);
+  const span = Math.hypot(px[px.length - 1][0] - px[0][0], px[px.length - 1][1] - px[0][1]);
+  return span >= 16 && span / length > 0.8;
+}
+
+function cross(a: number[], b: number[], c: number[], d: number[]): boolean {
+  const o = (p: number[], q: number[], r: number[]) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  return o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0;
+}
+
+function nearSegment(p: number[], a: number[], b: number[]): number {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+
+/** Two straight strokes that cross at a clear angle: an X. */
+export function makesX(a: number[][], b: number[][], w: number, h: number): boolean {
+  const [a0, a1] = [a[0], a[a.length - 1]].map(([x, y]) => [x * w, y * h]);
+  const [b0, b1] = [b[0], b[b.length - 1]].map(([x, y]) => [x * w, y * h]);
+  if (!cross(a0, a1, b0, b1)) return false;
+  const angle = Math.abs(Math.atan2(a1[1] - a0[1], a1[0] - a0[0]) - Math.atan2(b1[1] - b0[1], b1[0] - b0[0])) % Math.PI;
+  return angle > 0.5 && angle < Math.PI - 0.5;
+}
+
+/** Which strokes an X crosses: any stroke with a segment crossing either line of the X (a dot: lying on it). */
+export function strokesCrossed(strokes: InkStroke[], lines: number[][][], w: number, h: number): number[] {
+  const segs = lines.map((l) => [l[0], l[l.length - 1]].map(([x, y]) => [x * w, y * h]));
+  const hit: number[] = [];
+  strokes.forEach((s, i) => {
+    const px = toPx(s.points, w, h);
+    const crossed = px.length < 2
+      ? segs.some(([a, b]) => nearSegment(px[0], a, b) < 6)
+      : px.some((p, k) => k > 0 && segs.some(([a, b]) => cross(px[k - 1], p, a, b)));
+    if (crossed) hit.push(i);
+  });
+  return hit;
+}
+
+/** The same stroke, whether still waiting to be saved or already saved in a note. */
+export const sameStroke = (a: number[][], b: number[][]) =>
+  a.length === b.length && Math.abs(a[0][0] - b[0][0]) < 1e-3 && Math.abs(a[0][1] - b[0][1]) < 1e-3;
+
+/**
+ * Fingers scroll the document when the pages are set to take the pen (touch-action: none),
+ * with a little glide after a swipe. A finger never draws.
+ */
+export function useFingerScroll(scroller: () => HTMLElement | null, active: () => boolean) {
+  useEffect(() => {
+    const el = scroller();
+    if (!el) return;
+    const fingers = new Map<number, [number, number]>();
+    let vx = 0, vy = 0, last = 0, glide = 0;
+    const centre = () => {
+      let x = 0, y = 0;
+      fingers.forEach(([a, b]) => { x += a; y += b; });
+      return [x / fingers.size, y / fingers.size];
+    };
+    const down = (e: PointerEvent) => {
+      if (e.pointerType !== "touch" || !active()) return;
+      const t = e.target as HTMLElement;
+      if (!t.closest(".pdf-page") || t.closest(".sticky, .sticky-icon, .page-pop, button, textarea, input, select")) return;
+      cancelAnimationFrame(glide);
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      vx = vy = 0; last = performance.now();
+    };
+    const move = (e: PointerEvent) => {
+      if (!fingers.has(e.pointerId)) return;
+      const [x0, y0] = centre();
+      fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      const [x1, y1] = centre();
+      const dx = x0 - x1, dy = y0 - y1, now = performance.now(), dt = Math.max(1, now - last);
+      el.scrollBy(dx, dy);
+      vx = 0.8 * (dx / dt) + 0.2 * vx; vy = 0.8 * (dy / dt) + 0.2 * vy; last = now;
+    };
+    const up = (e: PointerEvent) => {
+      if (!fingers.delete(e.pointerId) || fingers.size) return;
+      if (performance.now() - last > 80) return;
+      let sx = vx * 16, sy = vy * 16;
+      const step = () => {
+        el.scrollBy(sx, sy); sx *= 0.94; sy *= 0.94;
+        if (Math.abs(sx) + Math.abs(sy) > 0.4) glide = requestAnimationFrame(step);
+      };
+      glide = requestAnimationFrame(step);
+    };
+    el.addEventListener("pointerdown", down, true);
+    window.addEventListener("pointermove", move, { passive: true });
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      cancelAnimationFrame(glide);
+      el.removeEventListener("pointerdown", down, true);
+      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
+    };
+  }, [scroller, active]);
 }
 
 /** Which strokes a scratch-out or eraser touches: any stroke with a point within `radius` pixels of the path. */

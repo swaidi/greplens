@@ -524,3 +524,16 @@ def test_claude_request_has_no_temperature_and_home_folder_expands(client, monke
     saved = client.patch("/api/settings", json={"models_dir": "~/Dev/GrepLens/models"}).json()["models_dir"]
     assert saved == str(tmp_path / "Dev" / "GrepLens" / "models")
     client.patch("/api/settings", json={"models_dir": ""})
+
+
+def test_tour_setting_and_light_start(client):
+    assert client.get("/api/settings").json()["tour_seen"] is False
+    assert client.patch("/api/settings", json={"tour_seen": True}).json()["tour_seen"] is True
+    # the large libraries load on first use, not when GrepLens starts
+    import subprocess
+    import sys
+    code = ("import sys, greplens.main; heavy = [m for m in ('chromadb', 'llama_index.core', 'langgraph', 'pymupdf', 'docx') "
+            "if m in sys.modules]; print(','.join(heavy))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=Path(__file__).parent.parent)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout.strip() == ""

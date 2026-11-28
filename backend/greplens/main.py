@@ -76,7 +76,8 @@ def get_settings():
 
 @app.patch("/api/settings")
 def patch_settings(body: dict):
-    allowed = {"language", "engine", "threads", "update_check", "author", "setup_complete", "models_dir", "theme", "view", "pen_mode"}
+    allowed = {"language", "engine", "threads", "update_check", "author", "setup_complete", "models_dir", "theme", "view", "pen_mode",
+               "tour_seen"}
     values = {k: v for k, v in body.items() if k in allowed}
     if isinstance(values.get("models_dir"), str) and values["models_dir"].strip():
         values["models_dir"] = str(Path(values["models_dir"].strip()).expanduser())
