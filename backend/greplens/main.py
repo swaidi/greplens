@@ -77,7 +77,7 @@ def get_settings():
 @app.patch("/api/settings")
 def patch_settings(body: dict):
     allowed = {"language", "engine", "threads", "update_check", "author", "setup_complete", "models_dir", "theme", "view", "pen_mode",
-               "tour_seen"}
+               "tour_seen", "pen_as_touch"}
     values = {k: v for k, v in body.items() if k in allowed}
     if isinstance(values.get("models_dir"), str) and values["models_dir"].strip():
         values["models_dir"] = str(Path(values["models_dir"].strip()).expanduser())
@@ -672,6 +672,35 @@ def contract_draft(doc_id: str, body: dict):
 
 
 # ------------------------------------------------------------------ interface
+class FeedbackBody(BaseModel):
+    description: str = ""
+    screenshot: str = ""  # optional data URL (base64 PNG)
+
+
+@app.post("/api/diagnostics")
+def make_diagnostics(body: FeedbackBody):
+    """Build a diagnostics .zip (logs + system info, key removed) and return its name for download."""
+    from . import diagnostics
+    path = diagnostics.write_zip(description=body.description, screenshot_b64=body.screenshot)
+    return {"name": path.name}
+
+
+@app.get("/api/diagnostics/{name}")
+def download_diagnostics(name: str):
+    from .config import data_dir
+    safe = os.path.basename(name)
+    file = data_dir() / "diagnostics" / safe
+    if not file.is_file() or not safe.endswith(".zip"):
+        raise HTTPException(404, "Not found.")
+    return FileResponse(file, filename=safe, media_type="application/zip")
+
+
+@app.get("/api/feedback-email")
+def feedback_email():
+    """The address the Report a problem button writes to."""
+    return {"email": "dev.oasis006@passmail.net"}
+
+
 STATIC = Path(__file__).resolve().parent / "static"
 if STATIC.is_dir():
     app.mount("/assets", StaticFiles(directory=STATIC / "assets"), name="assets")

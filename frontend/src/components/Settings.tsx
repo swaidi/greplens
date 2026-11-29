@@ -5,6 +5,7 @@ import { IconBack, IconTrash } from "../icons";
 import type { View } from "../App";
 import type { Existing } from "./Setup";
 import PenTest from "./PenTest";
+import { openFeedback } from "./Feedback";
 import { HelpButton } from "./Tour";
 import { applyTheme, Theme } from "../theme";
 import { Update, UpdateOffer } from "./Home";
@@ -271,6 +272,9 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
             <>
               <label className="col" style={{ maxWidth: 360 }}><span>{t("yourName")}</span>
                 <input className="input" defaultValue={settings.author} onBlur={(e) => patch({ author: e.target.value.trim() || "You" })} /></label>
+              <div className="row" style={{ gap: 10 }}>
+                <button className="btn" onClick={openFeedback}>{t("reportTitle")}</button>
+              </div>
               <div className="muted">GrepLens {version} · AGPL-3.0 · github.com/swaidi/greplens</div>
               <div className="muted small">OCR by GrepAll · llama.cpp · LlamaIndex · LangGraph · Chroma · PyMuPDF · pdf.js</div>
             </>

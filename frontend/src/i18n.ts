@@ -189,6 +189,12 @@ const en = {
   penTest: "Pen test", penTestHint: "Touch the box with the pen, then one finger, then two fingers, then the mouse. GrepLens shows what it detects for each.",
   penTestHere: "Write or touch here", ptPen: "Pen", ptFinger: "Finger", ptMouse: "Mouse", ptClear: "Clear",
   ptDetected: "GrepLens detects", ptReported: "System reports", ptPressure: "pressure", ptButtons: "buttons", ptTilt: "tilt", ptFingers: "fingers on screen",
+  reportTitle: "Report a problem", reportHint: "This gathers the logs and basic system info into one file, with your API key removed, so the problem can be looked into.",
+  reportWhat: "What happened?", reportPlaceholder: "Describe what you did and what went wrong.",
+  reportScreenshot: "Add a screenshot", reportScreenshotAdded: "Screenshot added", reportPrivacy: "No data is sent automatically; you choose to send the email.",
+  reportSend: "Create file and email", reportWorking: "Preparing…", reportFailed: "Could not create the file. Please try again.",
+  reportDone: "A diagnostics file was saved and your email was opened. Please attach the file before sending.", reportFile: "File",
+  penAsTouch: "My pen is detected as a finger", penAsTouchHint: "Turn this on if the pen test shows your pen as a finger. Then one touch draws and two fingers scroll.",
 };
 export type Key = keyof typeof en;
 
@@ -381,6 +387,12 @@ const ar: Record<Key, string> = {
   penTest: "اختبار القلم", penTestHint: "المس المربع بالقلم، ثم بإصبع، ثم بإصبعين، ثم بالفأرة. يعرض GrepLens ما يكتشفه لكل منها.",
   penTestHere: "اكتب أو المس هنا", ptPen: "القلم", ptFinger: "الإصبع", ptMouse: "الفأرة", ptClear: "مسح",
   ptDetected: "يكتشف GrepLens", ptReported: "يبلّغ النظام", ptPressure: "الضغط", ptButtons: "الأزرار", ptTilt: "الميل", ptFingers: "الأصابع على الشاشة",
+  reportTitle: "الإبلاغ عن مشكلة", reportHint: "يجمع هذا السجلات ومعلومات النظام الأساسية في ملف واحد، مع إزالة مفتاح الـ API، حتى يمكن فحص المشكلة.",
+  reportWhat: "ماذا حدث؟", reportPlaceholder: "صف ما قمت به وما الذي حدث من خطأ.",
+  reportScreenshot: "إضافة لقطة شاشة", reportScreenshotAdded: "تمت إضافة لقطة الشاشة", reportPrivacy: "لا تُرسل أي بيانات تلقائيًا؛ أنت من يختار إرسال البريد.",
+  reportSend: "إنشاء الملف والبريد", reportWorking: "جارٍ التحضير…", reportFailed: "تعذّر إنشاء الملف. حاول مرة أخرى.",
+  reportDone: "تم حفظ ملف التشخيص وفتح بريدك. أرفق الملف قبل الإرسال.", reportFile: "الملف",
+  penAsTouch: "يُكتشف قلمي كإصبع", penAsTouchHint: "فعّل هذا إذا أظهر اختبار القلم قلمك كإصبع. عندها تكتب بلمسة واحدة وتُمرّر بإصبعين.",
 };
 
 export const dictionaries = { en, ar };

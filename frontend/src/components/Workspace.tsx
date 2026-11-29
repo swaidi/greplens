@@ -62,14 +62,16 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   const [drawer, setDrawer] = useState<"notes" | "assist" | null>(null);
   const [penMode, setPenModeState] = useState<PenMode>("draw");
   const setPenMode = (m: PenMode) => { setPenModeState(m); api.patch("/api/settings", { pen_mode: m }).catch(() => {}); };
+  const [penAsTouch, setPenAsTouch] = useState(false);
   const [placing, setPlacing] = useState(false); // waiting for a tap on the page to drop a new sticky note
   const [dock, setDock] = useState(() => { try { return Number(localStorage.getItem("gl-dock")) || 0.42; } catch { return 0.42; } });
   const [, setTick] = useState(0);
   useEffect(() => history.subscribe(() => setTick((x) => x + 1)), []);
   useEffect(() => {
-    api.get<{ view?: NotesView; pen_mode?: PenMode }>("/api/settings").then((st) => {
+    api.get<{ view?: NotesView; pen_mode?: PenMode; pen_as_touch?: boolean }>("/api/settings").then((st) => {
       if (st.view) setViewState(st.view);
       if (st.pen_mode) setPenModeState(st.pen_mode);
+      setPenAsTouch(!!st.pen_as_touch);
     }).catch(() => {});
   }, []);
   useEffect(() => {
@@ -453,7 +455,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
               onSelect={handleSelect} onNoteClick={clickMark} onPage={onPage}
               onContext={(s, x, y) => { setSel(s); setMenu({ x, y }); }}
               pen={{ on: penOn, color: penColor, width: 2.5, pending, add: addStroke, erase: eraseInk, mode: penMode, highlightColor: color,
-                onHighlight: (s) => createNote("highlight", {}, s) }}
+                asTouch: penAsTouch, onHighlight: (s) => createNote("highlight", {}, s) }}
               reserve={view === "margin" ? 330 : 0} renderMargin={pdfMargin} renderOverlay={pdfOverlay} />
           )}
           {doc?.status === "ready" && doc.kind !== "pdf" && (

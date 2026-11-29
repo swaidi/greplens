@@ -5,7 +5,8 @@
 
 use std::io::{Read, Write};
 use std::net::TcpStream;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -16,14 +17,22 @@ use tauri_plugin_shell::{
 };
 
 const PORT: u16 = 8710;
+const FEEDBACK_EMAIL: &str = "dev.oasis006@passmail.net";
 
 struct Backend(Mutex<Option<CommandChild>>);
 
 /// Set when GrepLens is closing, so the watchdog does not start the back end again.
 static EXITING: AtomicBool = AtomicBool::new(false);
+/// How many times the back end has been restarted without ever answering; after a few, the shell stops
+/// hammering it and shows a readable page instead of a blank "connection refused".
+static RESTARTS: AtomicUsize = AtomicUsize::new(0);
+/// True once the back end has answered at least once, so a later restart is not treated as a failed launch.
+static READY_ONCE: AtomicBool = AtomicBool::new(false);
+/// True once the shell has given up launching the back end and shown the problem page.
+static GAVE_UP: AtomicBool = AtomicBool::new(false);
 
 /// Start the back end and watch it: its output is always read (an unread pipe can stall or break it),
-/// and if it stops unexpectedly it is started again.
+/// and if it stops unexpectedly it is started again, up to a few quick attempts.
 fn start_backend(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let resources = app.path().resource_dir()?;
     let (mut rx, child) = app
@@ -43,6 +52,14 @@ fn start_backend(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         if EXITING.load(Ordering::SeqCst) {
             return;
         }
+        // If it never became ready, count the failed launch; after several, stop and let the page explain.
+        if !READY_ONCE.load(Ordering::SeqCst) {
+            let tries = RESTARTS.fetch_add(1, Ordering::SeqCst) + 1;
+            if tries >= 6 {
+                GAVE_UP.store(true, Ordering::SeqCst);
+                return;
+            }
+        }
         std::thread::sleep(Duration::from_secs(1));
         if !EXITING.load(Ordering::SeqCst) && !backend_ready() {
             let _ = start_backend(app);
@@ -52,16 +69,120 @@ fn start_backend(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn backend_ready() -> bool {
-    let Ok(mut stream) = TcpStream::connect_timeout(&([127, 0, 0, 1], PORT).into(), Duration::from_millis(500)) else {
-        return false;
-    };
+    health_response().is_some()
+}
+
+/// The raw body of /api/health, or None if the back end did not answer.
+fn health_response() -> Option<String> {
+    let mut stream =
+        TcpStream::connect_timeout(&([127, 0, 0, 1], PORT).into(), Duration::from_millis(500)).ok()?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    if stream.write_all(b"GET /api/health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").is_err() {
-        return false;
-    }
+    stream
+        .write_all(b"GET /api/health HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n")
+        .ok()?;
     let mut reply = String::new();
     let _ = stream.read_to_string(&mut reply);
-    reply.starts_with("HTTP/1.1 200") || reply.starts_with("HTTP/1.0 200")
+    if reply.starts_with("HTTP/1.1 200") || reply.starts_with("HTTP/1.0 200") {
+        Some(reply)
+    } else {
+        None
+    }
+}
+
+/// The version a back end already running on the port reports, if any (read from its /api/health JSON).
+fn running_version() -> Option<String> {
+    let body = health_response()?;
+    let key = "\"version\":\"";
+    let start = body.find(key)? + key.len();
+    let end = body[start..].find('"')? + start;
+    Some(body[start..end].to_string())
+}
+
+/// Stop any back end process still running from an older version, so a fresh one can take the port.
+fn kill_stale_backend() {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let _ = std::process::Command::new("taskkill")
+            .args(["/IM", "greplens-backend.exe", "/T", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("pkill")
+            .args(["-f", "greplens-backend"])
+            .status();
+    }
+    std::thread::sleep(Duration::from_millis(800));
+}
+
+/// Build a diagnostics bundle by running the packaged collector script; returns the saved file path.
+fn collect_diagnostics(app: &AppHandle) -> Option<String> {
+    let dir: PathBuf = app.path().resource_dir().ok()?;
+    let output = if cfg!(windows) {
+        let script = dir.join("collect-diagnostics.ps1");
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+            .arg(&script)
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?
+    } else {
+        let script = dir.join("collect-diagnostics.sh");
+        std::process::Command::new("sh").arg(&script).output().ok()?
+    };
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if path.is_empty() {
+        None
+    } else {
+        Some(path)
+    }
+}
+
+/// Percent-encode text so it is safe inside a data: URL.
+fn encode(text: &str) -> String {
+    let mut out = String::with_capacity(text.len() * 3);
+    for b in text.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push('%');
+            out.push_str(&format!("{b:02X}"));
+        }
+    }
+    out
+}
+
+/// A calm, bilingual page shown when the back end will not start, naming the saved diagnostics file.
+fn problem_page(saved: Option<String>) -> String {
+    let saved_line = match saved {
+        Some(ref p) => {
+            let safe = p.replace('&', "&amp;").replace('<', "&lt;");
+            format!(
+                "<p class=\"ok\">A diagnostics file was saved to:<br><code>{safe}</code></p>\
+                 <p class=\"ok\" dir=\"rtl\">تم حفظ ملف التشخيص في المسار أعلاه.</p>"
+            )
+        }
+        None => String::new(),
+    };
+    // Raw string so the CSS braces need no escaping; the two placeholders are swapped in afterwards.
+    let template = r#"<!doctype html><html><head><meta charset="utf-8"><style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#F3F5F7;font-family:'Segoe UI',system-ui,sans-serif;color:#384250;padding:24px}
+.box{max-width:560px;text-align:center}h1{font-size:22px;color:#17202B;margin:0 0 10px}
+p{line-height:1.5;margin:10px 0}code{background:#EAEEF2;padding:2px 6px;border-radius:6px;font-size:13px;word-break:break-all}
+.ok{color:#0B6576}.m{color:#6B7280;font-size:14px}a{color:#0B6576}</style></head><body><div class="box">
+<h1>GrepLens could not start · تعذّر تشغيل GrepLens</h1>
+<p>The background service did not start on this computer. GrepLens keeps trying, and will open automatically if it starts.</p>
+<p dir="rtl">لم تبدأ الخدمة الخلفية على هذا الجهاز. يستمر GrepLens في المحاولة وسيفتح تلقائيًا عند نجاحها.</p>
+__SAVED__
+<p class="m">Please email the diagnostics file to <a href="mailto:__EMAIL__">__EMAIL__</a>.</p>
+</div></body></html>"#;
+    let html = template.replace("__SAVED__", &saved_line).replace("__EMAIL__", FEEDBACK_EMAIL);
+    format!("data:text/html,{}", encode(&html))
 }
 
 fn main() {
@@ -69,21 +190,64 @@ fn main() {
         .plugin(tauri_plugin_shell::init())
         .setup(|app| {
             app.manage(Backend(Mutex::new(None)));
-            // Reuse a back end that is already running (for example a second window); otherwise start one.
-            if !backend_ready() {
-                start_backend(app.handle().clone())?;
+            let version = app.package_info().version.to_string();
+            // Reuse a back end already running only if it is this same version; otherwise clear it and start fresh,
+            // so reopening after an update always shows the new version rather than a leftover old one.
+            match running_version() {
+                Some(v) if v == version => {
+                    READY_ONCE.store(true, Ordering::SeqCst);
+                }
+                Some(_) => {
+                    kill_stale_backend();
+                    start_backend(app.handle().clone())?;
+                }
+                None => {
+                    start_backend(app.handle().clone())?;
+                }
             }
 
             let window = app.get_webview_window("main").expect("main window");
-            // the version in the address makes each update load its own interface, never a cached older one
-            let version = app.package_info().version.to_string();
+            let app_handle = app.handle().clone();
             std::thread::spawn(move || {
+                // Wait for the back end. If it answers, open it; if it gives up or takes too long, show the page.
                 let start = Instant::now();
-                while !backend_ready() && start.elapsed() < Duration::from_secs(120) {
+                loop {
+                    if backend_ready() {
+                        READY_ONCE.store(true, Ordering::SeqCst);
+                        RESTARTS.store(0, Ordering::SeqCst);
+                        let url = Url::parse(&format!("http://127.0.0.1:{PORT}/?v={version}")).expect("valid url");
+                        let _ = window.navigate(url);
+                        return;
+                    }
+                    // Give up fast if the back end keeps dying; otherwise allow a slow first launch to finish.
+                    if GAVE_UP.load(Ordering::SeqCst) || start.elapsed() > Duration::from_secs(60) {
+                        break;
+                    }
                     std::thread::sleep(Duration::from_millis(300));
                 }
-                let url = Url::parse(&format!("http://127.0.0.1:{PORT}/?v={version}")).expect("valid url");
-                let _ = window.navigate(url);
+                // Could not start: save diagnostics and show a readable page, then keep trying in the background.
+                let saved = collect_diagnostics(&app_handle);
+                if let Ok(url) = Url::parse(&problem_page(saved)) {
+                    let _ = window.navigate(url);
+                }
+                loop {
+                    std::thread::sleep(Duration::from_secs(5));
+                    if EXITING.load(Ordering::SeqCst) {
+                        return;
+                    }
+                    if GAVE_UP.load(Ordering::SeqCst) && !EXITING.load(Ordering::SeqCst) {
+                        // keep a slow retry going even after giving up the fast attempts
+                        GAVE_UP.store(false, Ordering::SeqCst);
+                        RESTARTS.store(0, Ordering::SeqCst);
+                        let _ = start_backend(app_handle.clone());
+                    }
+                    if backend_ready() {
+                        READY_ONCE.store(true, Ordering::SeqCst);
+                        let url = Url::parse(&format!("http://127.0.0.1:{PORT}/?v={version}")).expect("valid url");
+                        let _ = window.navigate(url);
+                        return;
+                    }
+                }
             });
             Ok(())
         })

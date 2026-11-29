@@ -12,6 +12,12 @@
   !insertmacro GREPLENS_STOP_PROCESSES
 !macroend
 
+!macro NSIS_HOOK_POSTINSTALL
+  ; A Start-menu shortcut that gathers the logs into a file on the Desktop, usable even when the app won't open.
+  CreateShortcut "$SMPROGRAMS\GrepLens Diagnostics.lnk" "powershell.exe" '-NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\collect-diagnostics.ps1"'
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro GREPLENS_STOP_PROCESSES
+  Delete "$SMPROGRAMS\GrepLens Diagnostics.lnk"
 !macroend

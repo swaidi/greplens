@@ -537,3 +537,27 @@ def test_tour_setting_and_light_start(client):
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=Path(__file__).parent.parent)
     assert out.returncode == 0, out.stderr
     assert out.stdout.strip() == ""
+
+
+def test_feedback_and_diagnostics(client, tmp_path, monkeypatch):
+    from greplens.config import data_dir
+    # a log containing a fake key must come out redacted
+    (data_dir() / "logs" / "online.log").write_text("connecting with sk-ant-SECRETVALUE123456 now", encoding="utf-8")
+    assert client.get("/api/feedback-email").json()["email"] == "dev.oasis006@passmail.net"
+    made = client.post("/api/diagnostics", json={"description": "pen does not work", "screenshot": ""}).json()
+    name = made["name"]
+    assert name.endswith(".zip")
+    got = client.get(f"/api/diagnostics/{name}")
+    assert got.status_code == 200
+    import io
+    import zipfile
+    zf = zipfile.ZipFile(io.BytesIO(got.content))
+    assert "system-info.txt" in zf.namelist()
+    online = zf.read("logs/online.log").decode()
+    assert "sk-ant-SECRETVALUE" not in online and "[removed]" in online
+    assert "pen does not work" in zf.read("what-happened.txt").decode()
+
+
+def test_pen_as_touch_setting(client):
+    assert client.get("/api/settings").json().get("pen_as_touch") is False
+    assert client.patch("/api/settings", json={"pen_as_touch": True}).json()["pen_as_touch"] is True

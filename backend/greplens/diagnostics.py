@@ -1,0 +1,125 @@
+"""Collect a diagnostics bundle: the logs and basic system information, with the API key removed.
+
+The same information is gathered two ways: here, for the in-app "Report a problem" button, and by a small
+standalone script (collect-diagnostics) that works even when the app will not open. Both produce one .zip the
+user can attach to an email. Nothing is sent anywhere automatically.
+"""
+from __future__ import annotations
+
+import base64
+import datetime
+import io
+import os
+import platform
+import re
+import sys
+import zipfile
+from pathlib import Path
+
+from . import __version__
+from .config import data_dir, load_settings, resources_dir
+
+# Anything resembling a key is blanked out before the file leaves the computer.
+_SECRET = re.compile(r"(sk-[A-Za-z0-9._-]{8,}|xoxb-[A-Za-z0-9-]+|AIza[A-Za-z0-9_-]{20,})")
+
+# Logs and small settings worth including; large per-document data and the database are never included.
+_LOG_NAMES = ("backend.log", "online.log", "engine-embed.log", "engine-fast.log",
+              "updates.log", "update-helper.log", "update-helper.out")
+
+
+def _redact(text: str) -> str:
+    return _SECRET.sub("[removed]", text)
+
+
+def _tail(text: str, limit: int = 200_000) -> str:
+    """Keep the end of a long log; the recent lines are the useful ones."""
+    return text if len(text) <= limit else "...(earlier lines trimmed)...\n" + text[-limit:]
+
+
+def _key_present() -> bool:
+    try:
+        from . import keystore
+        return any(bool(keystore.get(p)) for p in ("anthropic", "openai", "gemini", "openrouter"))
+    except Exception:
+        return False
+
+
+def system_info() -> str:
+    lines = [f"GrepLens {__version__}"]
+    try:
+        s = load_settings()
+    except Exception:
+        s = {}
+    try:
+        engine = resources_dir()
+    except Exception:
+        engine = "?"
+    lines += [
+        f"when: {datetime.datetime.now():%Y-%m-%d %H:%M:%S}",
+        f"platform: {platform.platform()}",
+        f"machine: {platform.machine()}",
+        f"python: {platform.python_version()}",
+        f"frozen: {bool(getattr(sys, 'frozen', False))}",
+        f"data folder: {data_dir()}",
+        f"resources folder: {engine}",
+        f"AI source: {s.get('ai_source', '?')}",
+        f"online provider: {(s.get('online') or {}).get('provider', '-')}",
+        f"online key stored: {'yes' if _key_present() else 'no'}",
+        f"engine: {s.get('engine', '?')}",
+        f"models folder: {s.get('models_dir', '?')}",
+        f"language: {s.get('language', '?')}",
+        f"version seen in UI: {s.get('setup_complete', '?')}",
+    ]
+    return "\n".join(str(x) for x in lines)
+
+
+def build_zip(description: str = "", screenshot_b64: str = "") -> bytes:
+    """Return a .zip (as bytes) with the logs, system info, the user's note, and an optional screenshot."""
+    logs = data_dir() / "logs"
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("system-info.txt", system_info())
+        if description.strip():
+            z.writestr("what-happened.txt", description.strip())
+        for name in _LOG_NAMES:
+            f = logs / name
+            try:
+                if f.is_file():
+                    z.writestr(f"logs/{name}", _redact(_tail(f.read_text("utf-8", "replace"))))
+            except Exception as err:  # noqa: BLE001
+                z.writestr(f"logs/{name}.error.txt", f"could not read: {err}")
+        settings = data_dir() / "settings.json"
+        try:
+            if settings.is_file():
+                z.writestr("settings.json", _redact(settings.read_text("utf-8", "replace")))
+        except Exception:
+            pass
+        if screenshot_b64:
+            try:
+                raw = base64.b64decode(screenshot_b64.split(",")[-1], validate=False)
+                if len(raw) <= 8_000_000:  # keep the bundle small
+                    z.writestr("screenshot.png", raw)
+            except Exception:
+                pass
+    return buf.getvalue()
+
+
+def write_zip(folder: Path | None = None, description: str = "", screenshot_b64: str = "") -> Path:
+    folder = folder or (data_dir() / "diagnostics")
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"greplens-diagnostics-{datetime.datetime.now():%Y%m%d-%H%M%S}.zip"
+    path = folder / name
+    path.write_bytes(build_zip(description, screenshot_b64))
+    return path
+
+
+def main() -> None:
+    """Standalone entry: write the bundle to the Desktop (or home) and print its path."""
+    desktop = Path.home() / "Desktop"
+    target = desktop if desktop.is_dir() else Path.home()
+    path = write_zip(folder=target)
+    print(str(path))
+
+
+if __name__ == "__main__":
+    main()

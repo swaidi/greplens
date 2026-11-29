@@ -40,12 +40,11 @@ def main() -> None:
         "--hidden-import", "tiktoken_ext.openai_public", "--hidden-import", "tiktoken_ext", "--collect-data", "tiktoken",
         "--hidden-import", "pymupdf", "--hidden-import", "openpyxl",
         "--hidden-import", "docx", "--collect-submodules", "docx",  # loaded on first use (greplens.lazy)
+        # Only the three giants are excluded. GrepLens never imports them, and each would add hundreds of MB.
+        # Smaller libraries are left in the bundle: trimming them saved little and risked a startup failure on
+        # Windows, where a library can be pulled in on a path that does not run on Linux.
         "--exclude-module", "torch", "--exclude-module", "tensorflow", "--exclude-module", "matplotlib",
     ]
-    # never used by GrepLens; leaving them out makes the download smaller and the start faster
-    for unused in ("uvloop", "watchfiles", "hf_xet", "pytest", "_pytest", "kubernetes", "IPython", "tkinter",
-                   "onnxruntime", "tokenizers", "transformers", "pandas", "scipy", "sympy", "notebook", "jupyter_client"):
-        args += ["--exclude-module", unused]
     if sys.platform == "win32":
         args += ["--noconsole", "--collect-all", "winrt"]  # Windows handwriting recognizer bindings
     args.append("run_backend.py")

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { api } from "../api";
+import { openFeedback } from "./Feedback";
 import { useI18n } from "../i18n";
 
 /**
@@ -132,7 +133,10 @@ export default function Tour({ firstRun, onSeen }: { firstRun: boolean; onSeen: 
               </button>
             ))}
           </div>
-          <span className="muted small">{t("tourLater")}</span>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "center" }}>
+            <button className="link-btn" onClick={() => { close(); openFeedback(); }}>{t("reportTitle")}</button>
+            <span className="muted small">{t("tourLater")}</span>
+          </div>
         </div>
       </div>
     );

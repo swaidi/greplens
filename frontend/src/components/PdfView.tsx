@@ -19,7 +19,9 @@ type Props = {
     /** remove ink a scratch-out or the pen's eraser touched: pending strokes by index, saved ink notes by stroke index */
     erase: (page: number, pending: number[], saved: { note: Note; strokes: number[] }[]) => void;
     /** what a pen does when it touches the page with the Pen tool off: draw ink, highlight text, or select text */
-    mode: PenMode; highlightColor: string; onHighlight: (s: Selection) => void };
+    mode: PenMode; highlightColor: string; onHighlight: (s: Selection) => void;
+    /** some tablets report the pen tip as a finger; when set, a single touch draws and two fingers scroll */
+    asTouch?: boolean };
   /** room kept beside each page for margin notes (pixels) */
   reserve?: number;
   renderMargin?: (page: number, height: number) => React.ReactNode;
@@ -106,7 +108,11 @@ export default function PdfView({ url, notes, numbers, activeNote, jump, onSelec
   readyRef.current = penReady;
   const getScroller = useCallback(() => boxRef.current?.parentElement ?? null, []);
   const fingersScroll = useCallback(() => readyRef.current || penNearRef.current, []);
-  useFingerScroll(getScroller, fingersScroll);
+  const asTouchRef = useRef(!!pen.asTouch);
+  asTouchRef.current = !!pen.asTouch;
+  // where the pen writes as touch, one finger draws and scrolling needs two fingers
+  const minFingers = useCallback(() => (asTouchRef.current ? 2 : 1), []);
+  useFingerScroll(getScroller, fingersScroll, minFingers);
   const handlePointerUp = (e: React.PointerEvent) => {
     if (pen.on) return;
     const sel = readSelection();
@@ -285,7 +291,8 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
         eraser.current = [pagePoint(e, e.currentTarget)];
         return;
       }
-        if (pointerKind(e) !== "pen" || pen.on || pen.mode === "select" || e.button !== 0) return;
+        const k = pointerKind(e);
+        if (!(k === "pen" || (pen.asTouch && k === "touch")) || pen.on || pen.mode === "select" || e.button !== 0) return;
         if ((e.target as HTMLElement).closest(".sticky, .sticky-icon, .page-pop, .badge, button, textarea, input")) return;
         e.preventDefault(); // no text selection: the pen draws or highlights instead
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } // from the first touch
@@ -353,7 +360,7 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
       {pen.on && (
         <div className="ink-input"
           onPointerDown={(e) => {
-            if (pointerKind(e) === "touch" || isEraser(e)) return; // fingers scroll, never draw; the eraser is handled above
+            if ((pointerKind(e) === "touch" && !pen.asTouch) || isEraser(e)) return; // fingers scroll, never draw; the eraser is handled above
             e.currentTarget.setPointerCapture(e.pointerId);
             const r = e.currentTarget.getBoundingClientRect();
             setDrawing({ color: pen.color, width: pen.width, points: [[(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]] });

@@ -4,6 +4,7 @@ import { I18n, Lang, translator } from "./i18n";
 import { applyTheme, Theme } from "./theme";
 import Home from "./components/Home";
 import Tour from "./components/Tour";
+import { FeedbackHost } from "./components/Feedback";
 // loaded when first opened, so the start screen appears sooner
 const Setup = lazy(() => import("./components/Setup"));
 const Settings = lazy(() => import("./components/Settings"));
@@ -45,6 +46,7 @@ export default function App() {
       {view.name === "workspace" && <WorkspaceView id={view.id} go={setView} />}
       </Suspense>
       <Tour firstRun={!tourSeen && view.name === "home"} onSeen={() => setTourSeen(true)} />
+      <FeedbackHost />
     </I18n.Provider>
   );
 }

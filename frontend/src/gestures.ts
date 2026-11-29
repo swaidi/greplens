@@ -69,7 +69,7 @@ export const sameStroke = (a: number[][], b: number[][]) =>
  * Fingers scroll the document when the pages are set to take the pen (touch-action: none),
  * with a little glide after a swipe. A finger never draws.
  */
-export function useFingerScroll(scroller: () => HTMLElement | null, active: () => boolean) {
+export function useFingerScroll(scroller: () => HTMLElement | null, active: () => boolean, minFingers: () => number = () => 1) {
   useEffect(() => {
     const el = scroller();
     if (!el) return;
@@ -92,6 +92,8 @@ export function useFingerScroll(scroller: () => HTMLElement | null, active: () =
       if (!fingers.has(e.pointerId)) return;
       const [x0, y0] = centre();
       fingers.set(e.pointerId, [e.clientX, e.clientY]);
+      // below the finger threshold the pointer is left to draw instead of scrolling (pen-seen-as-finger mode)
+      if (fingers.size < minFingers()) { last = performance.now(); return; }
       const [x1, y1] = centre();
       const dx = x0 - x1, dy = y0 - y1, now = performance.now(), dt = Math.max(1, now - last);
       el.scrollBy(dx, dy);
@@ -116,7 +118,7 @@ export function useFingerScroll(scroller: () => HTMLElement | null, active: () =
       el.removeEventListener("pointerdown", down, true);
       window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", up);
     };
-  }, [scroller, active]);
+  }, [scroller, active, minFingers]);
 }
 
 /** Which strokes a scratch-out or eraser touches: any stroke with a point within `radius` pixels of the path. */
