@@ -121,26 +121,33 @@ fn kill_stale_backend() {
 /// Build a diagnostics bundle by running the packaged collector script; returns the saved file path.
 fn collect_diagnostics(app: &AppHandle) -> Option<String> {
     let dir: PathBuf = app.path().resource_dir().ok()?;
-    let output = if cfg!(windows) {
-        let script = dir.join("collect-diagnostics.ps1");
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        std::process::Command::new("powershell")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(&script)
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .ok()?
-    } else {
-        let script = dir.join("collect-diagnostics.sh");
-        std::process::Command::new("sh").arg(&script).output().ok()?
-    };
+    let output = run_collector(&dir)?;
     let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
     if path.is_empty() {
         None
     } else {
         Some(path)
     }
+}
+
+#[cfg(windows)]
+fn run_collector(dir: &std::path::Path) -> Option<std::process::Output> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(dir.join("collect-diagnostics.ps1"))
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .ok()
+}
+
+#[cfg(not(windows))]
+fn run_collector(dir: &std::path::Path) -> Option<std::process::Output> {
+    std::process::Command::new("sh")
+        .arg(dir.join("collect-diagnostics.sh"))
+        .output()
+        .ok()
 }
 
 /// Percent-encode text so it is safe inside a data: URL.
