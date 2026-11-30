@@ -1,8 +1,8 @@
 """Collect a diagnostics bundle: the logs and basic system information, with the API key removed.
 
-The same information is gathered two ways: here, for the in-app "Report a problem" button, and by a small
-standalone script (collect-diagnostics) that works even when the app will not open. Both produce one .zip the
-user can attach to an email. Nothing is sent anywhere automatically.
+The same information is gathered two ways: here, for the in-app "Report a problem" button (one .zip the user can
+attach to an email), and by the desktop shell itself when the back end will not start (a folder on the Desktop).
+Nothing is sent anywhere automatically.
 """
 from __future__ import annotations
 

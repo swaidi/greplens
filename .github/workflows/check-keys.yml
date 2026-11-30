@@ -16,7 +16,9 @@ jobs:
           $setup = (Get-ChildItem rel/*-setup.exe)[0].FullName
           "Installing $setup"
           Start-Process $setup -ArgumentList "/S" -Wait
-          $dir = Split-Path (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GrepLens").UninstallString.Trim('"') -Parent
+          # 0.2.0+ installs for all users (HKLM); older versions for the current user (HKCU)
+          $key = @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GrepLens", "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GrepLens") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          $dir = Split-Path (Get-ItemProperty $key).UninstallString.Trim('"') -Parent
           $env:GREPLENS_PORT = "8799"
           $backend = @("$dir\backend\greplens-backend.exe", "$dir\greplens-backend.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1  # 0.2.0+ or older layout
           $p = Start-Process $backend -PassThru

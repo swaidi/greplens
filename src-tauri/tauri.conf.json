@@ -42,13 +42,11 @@
       "resources/backend/": "backend/",
       "resources/engine/": "engine/",
       "resources/tessdata/": "tessdata/",
-      "resources/engine-arm64/": "engine-arm64/",
-      "resources/collect-diagnostics.ps1": "collect-diagnostics.ps1",
-      "resources/collect-diagnostics.sh": "collect-diagnostics.sh"
+      "resources/engine-arm64/": "engine-arm64/"
     },
     "windows": {
       "nsis": {
-        "installMode": "currentUser",
+        "installMode": "perMachine",
         "languages": [
           "English",
           "Arabic"

@@ -702,3 +702,17 @@ def test_pen_log_only_when_on_and_numbers_only(client):
     zf = zipfile.ZipFile(io.BytesIO(client.get(f"/api/diagnostics/{made['name']}").content))
     assert "logs/pen.log" in zf.namelist()
     client.patch("/api/settings", json={"pen_log": False})
+
+
+def test_shutdown_needs_the_shell_header(client):
+    # a web page cannot send the custom header, so it cannot close the back end
+    assert client.post("/api/shutdown").status_code == 403
+    assert client.post("/api/shutdown", headers={"X-GrepLens": "other"}).status_code == 403
+
+
+def test_update_saved_to_downloads(tmp_path, monkeypatch):
+    from greplens import updates
+    monkeypatch.setattr(updates.Path, "home", lambda: tmp_path)
+    assert updates._download_folder().name == "updates"  # no Downloads folder: the app's own folder
+    (tmp_path / "Downloads").mkdir()
+    assert updates._download_folder() == tmp_path / "Downloads"

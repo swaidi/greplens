@@ -10,7 +10,6 @@ import datetime as dt
 import os
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -86,8 +85,16 @@ def start_install(asset_url: str) -> dict:
     return progress()
 
 
+def _download_folder() -> Path:
+    """Where the downloaded installer is saved: the user's Downloads folder, where it can be seen and run again."""
+    downloads = Path.home() / "Downloads"
+    folder = downloads if downloads.is_dir() else data_dir() / "updates"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
 def _download_and_run(asset_url: str) -> None:
-    target = Path(tempfile.gettempdir()) / asset_url.rsplit("/", 1)[-1]
+    target = _download_folder() / asset_url.rsplit("/", 1)[-1]
     try:
         _log(f"install: downloading {asset_url}")
         with httpx.stream("GET", asset_url, follow_redirects=True, headers={"User-Agent": HEADERS["User-Agent"]},
@@ -98,72 +105,38 @@ def _download_and_run(asset_url: str) -> None:
                 for chunk in resp.iter_bytes(256 * 1024):
                     fh.write(chunk)
                     _install["done"] += len(chunk)
-        if sys.platform != "win32" and not os.environ.get("APPIMAGE"):
+        if sys.platform == "win32":
+            _open_installer(target)
+            _install.update(status="opened-win", message="The installer opened. Follow its steps to update; it closes "
+                            "GrepLens while it installs, and you can reopen GrepLens from its last page.")
+            return
+        if not os.environ.get("APPIMAGE"):
             # a .deb needs the system's installer, which asks for the password: hand the file to it
             subprocess.Popen(["xdg-open", str(target)], start_new_session=True, env=system_env())
             _install.update(status="opened", message="The new package opened in the Software installer. Choose Install, "
                             "enter your password, then reopen GrepLens.")
             _log(f"install: opened {target} with the system installer")
             return
-        _install.update(status="starting", message="Starting the installer. GrepLens will close and restart.")
+        _install.update(status="starting", message="Starting the update. GrepLens will close and restart.")
         from . import engine
-        engine.stop()  # release the engine files before the installer replaces them
-        _log(f"install: starting {target}")
-        if sys.platform == "win32":
-            _run_installer_after_exit(target)
-        else:
-            _replace_appimage(target)
+        engine.stop()  # release the engine files before the new version replaces them
+        _log(f"install: replacing the AppImage with {target}")
+        _replace_appimage(target)
         _install["status"] = "started"
     except Exception as exc:
         _log(f"install failed: {exc!r}")
         _install.update(status="error", message=f"The update could not be downloaded: {exc}")
 
 
-def _run_installer_after_exit(installer: Path) -> None:
-    """Close GrepLens completely, then run the installer as an update, and reopen GrepLens.
+def _open_installer(installer: Path) -> None:
+    """Windows: open the downloaded installer the same way as double-clicking it in File Explorer.
 
-    The installer must not be a child of GrepLens: closing GrepLens ends its whole process tree, which
-    would also end an installer started from it. A separate PowerShell helper, outside that tree, closes
-    every GrepLens process running from the install folder, waits until they are gone, then runs the
-    installer in update mode (/UPDATE: no "uninstall first" page, no running-app prompt; /P: progress
-    bar only; /R: open GrepLens again when done).
+    The installer runs visibly, asks Windows for permission, and closes GrepLens itself before it replaces
+    the files. It is opened through File Explorer so that it is not part of GrepLens's own process tree:
+    closing GrepLens must not close the installer. No script, hidden window or PowerShell is involved.
     """
-    folder = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else None
-    q = lambda p: str(p).replace("'", "''")  # noqa: E731 - PowerShell single-quoted string
-    log_folder = data_dir() / "logs"
-    script = [
-        f"Start-Transcript -Path '{q(log_folder / 'update-helper.log')}' -Force | Out-Null",
-        "$ErrorActionPreference = 'Continue'",
-        "Start-Sleep -Milliseconds 800",
-    ]
-    if folder:
-        script += [
-            f"$dir = '{q(folder)}\\'",
-            "$procs = { Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir, 'OrdinalIgnoreCase') } }",
-            "& $procs | Where-Object { $_.ProcessName -notmatch 'greplens-backend|llama-server' } | Stop-Process -Force",
-            "& $procs | Stop-Process -Force",
-            "for ($i = 0; $i -lt 40 -and (& $procs); $i++) { Start-Sleep -Milliseconds 250; & $procs | Stop-Process -Force }",
-        ]
-    script += [
-        "'GrepLens processes left: ' + @(& $procs).Count" if folder else "'no install folder'",
-        f"$p = Start-Process -FilePath '{q(installer)}' -ArgumentList '/UPDATE','/P','/R' -PassThru",
-        "'installer started: ' + $p.Id",
-        "$p.WaitForExit(600000) | Out-Null",
-        "'installer finished, exit code ' + $p.ExitCode",
-        "Stop-Transcript | Out-Null",
-    ]
-    (log_folder / "update-helper.ps1").write_text("\n".join(script), encoding="utf-8")
-    flags = 0x00000200 | 0x08000000  # CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW (its own hidden console)
-    args = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File",
-            str(log_folder / "update-helper.ps1")]
-    out = open(log_folder / "update-helper.out", "w", encoding="utf-8")  # noqa: SIM115 - kept open for the child
-    kw = dict(stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=True)
-    try:  # also leave any job object GrepLens belongs to, so closing GrepLens cannot end the helper
-        subprocess.Popen(args, creationflags=flags | 0x01000000, **kw)  # CREATE_BREAKAWAY_FROM_JOB
-    except OSError as exc:
-        _log(f"install: helper without job breakaway ({exc})")
-        subprocess.Popen(args, creationflags=flags, **kw)
-    _log(f"install: helper started for {installer} (folder {folder})")
+    subprocess.Popen(["explorer.exe", str(installer)], close_fds=True)
+    _log(f"install: opened {installer} for the user to run")
 
 
 def _replace_appimage(new_file: Path) -> None:

@@ -14,7 +14,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -69,6 +69,26 @@ def _download(data: bytes, filename: str, media: str) -> Response:
 @app.get("/api/health")
 def health():
     return {"ok": True, "version": __version__}
+
+
+@app.post("/api/shutdown")
+def shutdown(x_greplens: str | None = Header(default=None)):
+    """Close the back end normally (used by the desktop shell when the window closes).
+
+    The custom header means a web page cannot trigger this: browsers do not send such a header to another site
+    without an approval step that this server never gives.
+    """
+    if x_greplens != "shutdown":
+        raise HTTPException(403, "Not allowed")
+    import threading
+
+    def _stop():
+        try:
+            engine.stop()  # the AI engine processes end first, so nothing is left running or locking files
+        finally:
+            os._exit(0)
+    threading.Timer(0.3, _stop).start()
+    return {"ok": True}
 
 
 @app.get("/api/settings")

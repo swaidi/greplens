@@ -1,20 +1,17 @@
 ; GrepLens installer hooks.
-; Before files are copied (or removed), stop the GrepLens back end and the AI engine that run from
-; the install folder, so no file is locked ("Can't write ... ggml-*.dll"). Other programs are not touched.
+; Before files are copied (or removed), stop the GrepLens back end, so no file is locked ("Can't write ... ggml-*.dll").
+; /T also ends the AI engine processes it started (they are tied to the back end). No PowerShell or script is used.
 
 !macro GREPLENS_STOP_PROCESSES
-  nsExec::Exec `powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Process -Name llama-server,greplens-backend -ErrorAction SilentlyContinue | Where-Object { $$_.Path -like '$INSTDIR\*' } | Stop-Process -Force"`
+  nsExec::Exec 'taskkill /F /T /IM greplens-backend.exe'
   Pop $0
   Sleep 1000
 !macroend
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro GREPLENS_STOP_PROCESSES
-!macroend
-
-!macro NSIS_HOOK_POSTINSTALL
-  ; A Start-menu shortcut that gathers the logs into a file on the Desktop, usable even when the app won't open.
-  CreateShortcut "$SMPROGRAMS\GrepLens Diagnostics.lnk" "powershell.exe" '-NoProfile -ExecutionPolicy Bypass -File "$INSTDIR\collect-diagnostics.ps1"'
+  ; the Diagnostics shortcut of versions before 0.2.0 ran a PowerShell script; GrepLens now collects diagnostics itself
+  Delete "$SMPROGRAMS\GrepLens Diagnostics.lnk"
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
