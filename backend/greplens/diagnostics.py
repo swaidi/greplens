@@ -24,7 +24,7 @@ _SECRET = re.compile(r"(sk-[A-Za-z0-9._-]{8,}|xoxb-[A-Za-z0-9-]+|AIza[A-Za-z0-9_
 
 # Logs and small settings worth including; large per-document data and the database are never included.
 _LOG_NAMES = ("backend.log", "online.log", "engine-embed.log", "engine-fast.log",
-              "updates.log", "update-helper.log", "update-helper.out")
+              "updates.log", "update-helper.log", "update-helper.out", "pen.log")
 
 
 def _redact(text: str) -> str:

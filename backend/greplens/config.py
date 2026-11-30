@@ -71,6 +71,7 @@ DEFAULTS = {
     "theme": "system",            # system | light | dark
     "pen_mode": "draw",           # what a pen does on a PDF page: draw | highlight | select
     "pen_as_touch": False,        # some tablets report the pen tip as a finger: draw with one touch, scroll with two
+    "pen_log": False,             # record pen positions per stroke in logs/pen.log (numbers only), to trace an offset
     "view": "split",              # split | margin | page: where notes are shown beside the document
     "tour_seen": False,           # the welcome tour has been shown (it can be replayed from the ? button)
     "models_dir": "",

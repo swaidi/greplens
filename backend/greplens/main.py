@@ -19,7 +19,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, profiles, qa, review, translate, updates
+from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, penlog, profiles, qa, review, translate, updates
 from .config import API_PORT, load_settings, save_settings
 
 @asynccontextmanager
@@ -79,11 +79,17 @@ def get_settings():
 @app.patch("/api/settings")
 def patch_settings(body: dict):
     allowed = {"language", "engine", "threads", "update_check", "author", "setup_complete", "models_dir", "theme", "view", "pen_mode",
-               "tour_seen", "pen_as_touch"}
+               "tour_seen", "pen_as_touch", "pen_log"}
     values = {k: v for k, v in body.items() if k in allowed}
     if isinstance(values.get("models_dir"), str) and values["models_dir"].strip():
         values["models_dir"] = str(Path(values["models_dir"].strip()).expanduser())
     return save_settings(values)
+
+
+@app.post("/api/pen-log")
+def post_pen_log(body: dict):
+    """Pen strokes from the interface; written only when the pen log is turned on."""
+    return {"written": penlog.write(body.get("entries") or [])}
 
 
 @app.get("/api/hardware")

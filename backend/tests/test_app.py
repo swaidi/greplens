@@ -681,3 +681,24 @@ def test_timeline_dates_sorted():
     from greplens.create import date_key
     dates = ["21st October 2026", "2026-01-05", "March 2025", "within 30 days", "05/02/2026"]
     assert sorted(dates, key=date_key) == ["March 2025", "2026-01-05", "05/02/2026", "21st October 2026", "within 30 days"]
+
+
+def test_pen_log_only_when_on_and_numbers_only(client):
+    from greplens.config import data_dir
+    log = data_dir() / "logs" / "pen.log"
+    if log.exists():
+        log.unlink()
+    entry = {"kind": "pen", "reported": "pen", "tool": "pen", "page": 2, "samples": 40, "rect": [10.5, 20, 600, 800],
+             "first": [5, 6], "moved": 0, "text": "secret clause", "note": {"body": "x"}}
+    assert client.post("/api/pen-log", json={"entries": [entry]}).json()["written"] == 0  # off by default
+    assert not log.exists()
+    assert client.patch("/api/settings", json={"pen_log": True}).json()["pen_log"] is True
+    assert client.post("/api/pen-log", json={"entries": [entry]}).json()["written"] == 1
+    line = log.read_text(encoding="utf-8")
+    assert '"samples": 40' in line and "secret" not in line and "body" not in line
+    made = client.post("/api/diagnostics", json={"description": "", "screenshot": ""}).json()
+    import io
+    import zipfile
+    zf = zipfile.ZipFile(io.BytesIO(client.get(f"/api/diagnostics/{made['name']}").content))
+    assert "logs/pen.log" in zf.namelist()
+    client.patch("/api/settings", json={"pen_log": False})
