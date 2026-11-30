@@ -10,8 +10,8 @@ frontend/node_modules/
 frontend/public/pdfjs/
 src-tauri/target/
 src-tauri/gen/
-src-tauri/binaries/*
-!src-tauri/binaries/.gitkeep
+src-tauri/resources/backend/*
+!src-tauri/resources/backend/.gitkeep
 src-tauri/resources/engine/*
 !src-tauri/resources/engine/.gitkeep
 src-tauri/resources/tessdata/*

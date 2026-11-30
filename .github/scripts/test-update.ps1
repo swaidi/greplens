@@ -16,7 +16,8 @@ $dir = Split-Path $uninstall -Parent
 Start-Process "$dir\GrepLens.exe"
 Start-Sleep 25
 "Running before the update:"; Get-Process | Where-Object { $_.Path -like "$dir\*" } | Select-Object ProcessName, Id | Format-Table | Out-String
-python backend/tests/update_check.py "$dir\greplens-backend.exe" "$new"
+$backend = @("$dir\backend\greplens-backend.exe", "$dir\greplens-backend.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1  # 0.2.0+ or older layout
+python backend/tests/update_check.py $backend "$new"
 for ($i = 0; $i -lt 36; $i++) {
   Start-Sleep 5
   $after = (Get-ItemProperty $key -ErrorAction SilentlyContinue).DisplayVersion

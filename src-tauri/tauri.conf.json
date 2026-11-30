@@ -38,10 +38,8 @@
       "icons/icon.ico",
       "icons/icon.png"
     ],
-    "externalBin": [
-      "binaries/greplens-backend"
-    ],
     "resources": {
+      "resources/backend/": "backend/",
       "resources/engine/": "engine/",
       "resources/tessdata/": "tessdata/",
       "resources/engine-arm64/": "engine-arm64/",

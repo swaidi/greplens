@@ -57,7 +57,11 @@ def resources_dir() -> Path:
     """Folder holding the AI engine and OCR language data (set by the desktop shell)."""
     if os.environ.get("GREPLENS_RESOURCES"):
         return Path(os.environ["GREPLENS_RESOURCES"])
-    if sys.platform.startswith("linux"):  # .deb: /usr/bin/greplens-backend with resources in /usr/lib/GrepLens
+    if getattr(sys, "frozen", False):  # the back end folder sits inside the resources: <resources>/backend/greplens-backend
+        exe_dir = Path(sys.executable).resolve().parent
+        if (exe_dir.parent / "engine").is_dir():
+            return exe_dir.parent
+    if sys.platform.startswith("linux"):  # older .deb layout: /usr/bin/greplens-backend with resources in /usr/lib/GrepLens
         exe_dir = Path(sys.executable).resolve().parent
         for candidate in (exe_dir.parent / "lib" / "GrepLens", exe_dir.parent / "lib" / "greplens"):
             if (candidate / "engine").is_dir():

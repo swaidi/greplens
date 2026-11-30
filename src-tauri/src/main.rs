@@ -1,5 +1,5 @@
 // GrepLens desktop shell.
-// Starts the bundled Python back end (a sidecar) on 127.0.0.1, waits until it answers,
+// Starts the bundled Python back end (resources/backend) on 127.0.0.1, waits until it answers,
 // then opens the interface it serves. The back end is stopped when the window closes.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -35,9 +35,13 @@ static GAVE_UP: AtomicBool = AtomicBool::new(false);
 /// and if it stops unexpectedly it is started again, up to a few quick attempts.
 fn start_backend(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let resources = app.path().resource_dir()?;
+    // The back end is a program folder bundled as a resource (resources/backend), not a single self-extracting file.
+    let exe = if cfg!(windows) { "greplens-backend.exe" } else { "greplens-backend" };
+    let program = resources.join("backend").join(exe);
     let (mut rx, child) = app
         .shell()
-        .sidecar("greplens-backend")?
+        .command(program.to_string_lossy().to_string())
+        .current_dir(resources.join("backend"))
         .env("GREPLENS_RESOURCES", resources.to_string_lossy().to_string())
         .env("GREPLENS_PORT", PORT.to_string())
         .spawn()?;
