@@ -45,18 +45,24 @@ and no document leaves it; a workspace can optionally use a cloud AI (Claude, Op
 
 | Part | Technology |
 |---|---|
-| Desktop shell | Tauri 2 (`src-tauri`), starts the back end as a sidecar |
+| Desktop shell | Tauri 2 (`src-tauri`), starts the back end from its bundled folder (`resources/backend`) |
 | Interface | React + TypeScript + Vite, pdf.js viewer (`frontend`) |
 | Back end | Python FastAPI on 127.0.0.1:8710 (`backend/greplens`) |
 | Retrieval | LlamaIndex nodes with location metadata, stored in Chroma |
 | Review workflow | LangGraph (`backend/greplens/review`) |
 | AI engine | llama.cpp `llama-server` (bundled), or an existing Ollama installation |
 | Models | Qwen3 8B (Q&A, translation), Qwen3 14B (review), BGE-M3 (search); list in `models.json` |
-| Cloud AI (optional) | LiteLLM (Claude, OpenAI, Gemini), keys in `keyring` |
+| Online AI (optional) | Claude, ChatGPT, Gemini or OpenRouter with the user's own key (`online.py`) |
 | OCR | GrepAll engine (PyMuPDF + Tesseract language data) |
 | Storage | SQLite and Chroma in the user data folder; models in a folder the user chooses |
 
 Data folder: `%LOCALAPPDATA%\GrepLens` on Windows, `~/.local/share/greplens` on Linux.
+Install folder (from 0.2.0): `Program Files\GrepLens` on Windows (all users); `/usr/lib/GrepLens` for the .deb.
+
+Behavior that security tools can check: the back end is a normal program folder (PyInstaller `--onedir`,
+no UPX, file details on Windows) that listens on 127.0.0.1 only; updates are saved to Downloads and run
+visibly by the user; no PowerShell or hidden script is started; the pen log (Settings > Pen test) is off by
+default and holds numbers only.
 
 ## Build the Windows installer
 
@@ -87,7 +93,7 @@ For real answers, put `llama-server` on the PATH (or in `src-tauri/resources/eng
 
 Tests: `cd backend && python -m pytest -q tests`
 
-Desktop shell: `cd backend && pip install pyinstaller && python build_backend.py`, then
+Desktop shell: `cd backend && pip install pyinstaller && python build_backend.py` (writes `src-tauri/resources/backend`), then
 `cd ../src-tauri && npx @tauri-apps/cli@2 build`.
 
 ## License
