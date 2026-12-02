@@ -3,6 +3,7 @@ import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { InkStroke, Note } from "../api";
+import { samples, trackStroke, type StrokeLog } from "../penlog";
 import type { Jump, Selection } from "./Workspace";
 import { isLine, makesX, pointerKind, sameStroke, strokesCrossed, strokesHit, useFingerScroll } from "../gestures";
 
@@ -200,11 +201,17 @@ export const strokePath = (pts: number[][], w: number, h: number) =>
   pts.map((p, i) => `${i ? "L" : "M"}${(p[0] * w).toFixed(1)} ${(p[1] * h).toFixed(1)}`).join(" ");
 
 function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, activeNote, onNoteClick, flash, pen }: PageProps) {
-  const [drawing, setDrawing] = useState<InkStroke | null>(null);
   const eraser = useRef<number[][] | null>(null);
+  // The stroke being drawn is painted straight onto one SVG path, once per screen frame. React does not redraw
+  // the page for each pen point, so the line keeps up with the pen tip (WebKitGTK on Linux is slower than WebView2).
+  const live = useRef<SVGPathElement>(null);
+  const liveStroke = useRef<{ points: number[][] } | null>(null);
+  const frame = useRef(0);
+  const inkStroke = useRef<{ id: number; color: string; width: number; points: number[][] } | null>(null);
+  const strokeLog = useRef<StrokeLog | null>(null);
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
   // a pen touching the page with the Pen tool off: draws or highlights once it moves, a tap stays a tap
   const penStroke = useRef<{ id: number; points: number[][]; client: number[][]; started: boolean } | null>(null);
-  const [auto, setAuto] = useState<InkStroke | null>(null);
   const isEraser = (e: React.PointerEvent) => pointerKind(e) === "pen" && (e.button === 5 || (e.buttons & 32) !== 0);
   // an X: two straight strokes crossing within a few seconds; it deletes the lines it crosses and is not kept itself
   const lastLine = useRef<{ points: number[][]; at: number } | null>(null);
@@ -234,6 +241,34 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
     if (!pendingHits.length && !saved.length) return false;
     pen.erase(number, pendingHits, saved);
     return true;
+  };
+  const toPage = (x: number, y: number, r: DOMRect) => [(x - r.left) / r.width, (y - r.top) / r.height].map((v) => Math.round(v * 10000) / 10000);
+  const paintLive = () => {
+    if (frame.current) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = 0;
+      const pts = liveStroke.current?.points;
+      live.current?.setAttribute("d", pts && pts.length ? strokePath(pts, width, height) : "");
+    });
+  };
+  const startLive = (stroke: { points: number[][] }, color: string, w: number, opacity = 1) => {
+    const el = live.current;
+    if (el) { el.setAttribute("stroke", color); el.setAttribute("stroke-width", String(w)); el.setAttribute("opacity", String(opacity)); }
+    liveStroke.current = stroke;
+    paintLive();
+  };
+  const stopLive = () => { liveStroke.current = null; paintLive(); }; // cleared on the next frame, when the kept stroke is shown
+  // add every grouped pen sample, skipping points closer than 1.5 px to the last one
+  const addSamples = (e: React.PointerEvent, el: Element, points: number[][], client?: number[][]) => {
+    const r = el.getBoundingClientRect();
+    const list = samples(e);
+    for (const sm of list) {
+      const pt = toPage(sm.clientX, sm.clientY, r), prev = points[points.length - 1];
+      if (prev && Math.hypot((pt[0] - prev[0]) * r.width, (pt[1] - prev[1]) * r.height) < 1.5) continue;
+      points.push(pt);
+      client?.push([sm.clientX, sm.clientY]);
+    }
+    strokeLog.current?.move(e, list.length);
   };
   const pagePoint = (e: React.PointerEvent, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
@@ -297,26 +332,27 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
         e.preventDefault(); // no text selection: the pen draws or highlights instead
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } // from the first touch
         penStroke.current = { id: e.pointerId, points: [pagePoint(e, e.currentTarget)], client: [[e.clientX, e.clientY]], started: false };
+        strokeLog.current = trackStroke(e, e.currentTarget, pen.mode === "highlight" ? "highlight" : "draw", number, scale);
       }}
       onPointerMoveCapture={(e) => {
         if (eraser.current) { e.stopPropagation(); eraser.current.push(pagePoint(e, e.currentTarget)); return; }
         const st = penStroke.current;
         if (!st || st.id !== e.pointerId) return;
-        st.points.push(pagePoint(e, e.currentTarget).map((v) => Math.round(v * 10000) / 10000));
-        st.client.push([e.clientX, e.clientY]);
-        if (!st.started && Math.hypot(e.clientX - st.client[0][0], e.clientY - st.client[0][1]) > 2) st.started = true;
-        if (st.started) {
-          e.stopPropagation();
-          setAuto(pen.mode === "highlight" ? { color: colorOf(pen.highlightColor), width: 14, points: [...st.points] }
-            : { color: pen.color, width: pen.width, points: [...st.points] });
+        addSamples(e, e.currentTarget, st.points, st.client);
+        if (!st.started && Math.hypot(e.clientX - st.client[0][0], e.clientY - st.client[0][1]) > 2) {
+          st.started = true;
+          if (pen.mode === "highlight") startLive(st, colorOf(pen.highlightColor), 14, 0.45);
+          else startLive(st, pen.color, pen.width * scale);
         }
+        if (st.started) { e.stopPropagation(); paintLive(); }
       }}
       onPointerUpCapture={(e) => {
         if (eraser.current) { e.stopPropagation(); eraseAlong(eraser.current, 10); eraser.current = null; return; }
         const st = penStroke.current;
         if (!st || st.id !== e.pointerId) return;
         penStroke.current = null;
-        setAuto(null);
+        stopLive();
+        strokeLog.current?.end(e); strokeLog.current = null;
         if (!st.started) return;
         e.stopPropagation();
         if (pen.mode === "highlight") {
@@ -324,7 +360,7 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
           if (s) pen.onHighlight(s);
         } else finishStroke({ color: pen.color, width: pen.width, points: st.points });
       }}
-      onPointerCancelCapture={() => { penStroke.current = null; eraser.current = null; setAuto(null); }}>
+      onPointerCancelCapture={() => { penStroke.current = null; eraser.current = null; strokeLog.current = null; stopLive(); }}>
       <canvas ref={canvasRef} />
       <div ref={textRef} className="textLayer" />
       {notes.map((n) => n.rects.map((r, j) => (
@@ -345,12 +381,11 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
               fill="none" strokeLinecap="round" strokeLinejoin="round" />)}
           </g>
         ))}
-        {auto && pen.mode === "highlight" && <path d={strokePath(auto.points, width, height)} stroke={auto.color} strokeWidth={auto.width}
-          opacity={0.45} fill="none" strokeLinecap="round" strokeLinejoin="round" />}
-        {[...(pen.pending[number] ?? []), ...(drawing ? [drawing] : []), ...(auto && pen.mode !== "highlight" ? [auto] : [])].map((st, j) => (
+        {(pen.pending[number] ?? []).map((st, j) => (
           <path key={`p${j}`} d={strokePath(st.points, width, height)} stroke={st.color} strokeWidth={st.width * scale} fill="none"
             strokeLinecap="round" strokeLinejoin="round" />
         ))}
+        <path ref={live} fill="none" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       {inkNotes.map((n) => {
         const ys = n.ink!.flatMap((st) => st.points.map((p) => p[1]));
@@ -363,21 +398,26 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
             if ((pointerKind(e) === "touch" && !pen.asTouch) || isEraser(e)) return; // fingers scroll, never draw; the eraser is handled above
             e.currentTarget.setPointerCapture(e.pointerId);
             const r = e.currentTarget.getBoundingClientRect();
-            setDrawing({ color: pen.color, width: pen.width, points: [[(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]] });
+            const st = { id: e.pointerId, color: pen.color, width: pen.width, points: [toPage(e.clientX, e.clientY, r)] };
+            inkStroke.current = st;
+            startLive(st, st.color, st.width * scale);
+            strokeLog.current = trackStroke(e, e.currentTarget, "pen", number, scale);
           }}
           onPointerMove={(e) => {
-            if (!drawing || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
-            const r = e.currentTarget.getBoundingClientRect();
-            const pt = [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
-            const last = drawing.points[drawing.points.length - 1];
-            if (Math.hypot((pt[0] - last[0]) * r.width, (pt[1] - last[1]) * r.height) >= 1.5)
-              setDrawing({ ...drawing, points: [...drawing.points, pt.map((v) => Math.round(v * 10000) / 10000)] });
+            const st = inkStroke.current;
+            if (!st || st.id !== e.pointerId || !e.currentTarget.hasPointerCapture(e.pointerId)) return;
+            addSamples(e, e.currentTarget, st.points);
+            paintLive();
           }}
-          onPointerUp={() => {
-            if (drawing && drawing.points.length > 1) finishStroke(drawing);
-            setDrawing(null);
+          onPointerUp={(e) => {
+            const st = inkStroke.current;
+            if (!st || st.id !== e.pointerId) return;
+            inkStroke.current = null;
+            stopLive();
+            strokeLog.current?.end(e); strokeLog.current = null;
+            if (st.points.length > 1) finishStroke({ color: st.color, width: st.width, points: st.points });
           }}
-          onPointerCancel={() => setDrawing(null)} />
+          onPointerCancel={() => { inkStroke.current = null; strokeLog.current = null; stopLive(); }} />
       )}
       {flash?.box && <div key={flash.ts} className="flash" style={{ left: `${flash.box[0] * 100 - 0.5}%`, top: `${flash.box[1] * 100 - 0.5}%`,
         width: `${(flash.box[2] - flash.box[0]) * 100 + 1}%`, height: `${(flash.box[3] - flash.box[1]) * 100 + 1}%` }} />}

@@ -21,7 +21,7 @@ try:
 except Exception as exc:  # noqa: BLE001
     print("source read failed:", repr(exc))
 
-exe = next((HERE.parent / "src-tauri" / "binaries").glob("greplens-backend-*.exe"))
+exe = HERE.parent / "src-tauri" / "resources" / "backend" / "greplens-backend.exe"
 data = tempfile.mkdtemp()
 env = {**os.environ, "GREPLENS_DATA": data, "GREPLENS_PORT": "8799"}
 proc = subprocess.Popen([str(exe)], env=env)

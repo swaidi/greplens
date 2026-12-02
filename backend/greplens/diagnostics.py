@@ -1,8 +1,8 @@
 """Collect a diagnostics bundle: the logs and basic system information, with the API key removed.
 
-The same information is gathered two ways: here, for the in-app "Report a problem" button, and by a small
-standalone script (collect-diagnostics) that works even when the app will not open. Both produce one .zip the
-user can attach to an email. Nothing is sent anywhere automatically.
+The same information is gathered two ways: here, for the in-app "Report a problem" button (one .zip the user can
+attach to an email), and by the desktop shell itself when the back end will not start (a folder on the Desktop).
+Nothing is sent anywhere automatically.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ _SECRET = re.compile(r"(sk-[A-Za-z0-9._-]{8,}|xoxb-[A-Za-z0-9-]+|AIza[A-Za-z0-9_
 
 # Logs and small settings worth including; large per-document data and the database are never included.
 _LOG_NAMES = ("backend.log", "online.log", "engine-embed.log", "engine-fast.log",
-              "updates.log", "update-helper.log", "update-helper.out")
+              "updates.log", "update-helper.log", "update-helper.out", "pen.log")
 
 
 def _redact(text: str) -> str:

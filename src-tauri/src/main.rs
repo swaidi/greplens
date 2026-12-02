@@ -1,5 +1,5 @@
 // GrepLens desktop shell.
-// Starts the bundled Python back end (a sidecar) on 127.0.0.1, waits until it answers,
+// Starts the bundled Python back end (resources/backend) on 127.0.0.1, waits until it answers,
 // then opens the interface it serves. The back end is stopped when the window closes.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -35,9 +35,13 @@ static GAVE_UP: AtomicBool = AtomicBool::new(false);
 /// and if it stops unexpectedly it is started again, up to a few quick attempts.
 fn start_backend(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let resources = app.path().resource_dir()?;
+    // The back end is a program folder bundled as a resource (resources/backend), not a single self-extracting file.
+    let exe = if cfg!(windows) { "greplens-backend.exe" } else { "greplens-backend" };
+    let program = resources.join("backend").join(exe);
     let (mut rx, child) = app
         .shell()
-        .sidecar("greplens-backend")?
+        .command(program.to_string_lossy().to_string())
+        .current_dir(resources.join("backend"))
         .env("GREPLENS_RESOURCES", resources.to_string_lossy().to_string())
         .env("GREPLENS_PORT", PORT.to_string())
         .spawn()?;
@@ -98,8 +102,38 @@ fn running_version() -> Option<String> {
     Some(body[start..end].to_string())
 }
 
+/// Ask the back end to close itself (it stops the AI engine first). Returns true once it has stopped answering.
+fn request_shutdown() -> bool {
+    let sent = TcpStream::connect_timeout(&([127, 0, 0, 1], PORT).into(), Duration::from_millis(500))
+        .and_then(|mut stream| {
+            let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+            stream.write_all(
+                b"POST /api/shutdown HTTP/1.0\r\nHost: 127.0.0.1\r\nX-GrepLens: shutdown\r\nContent-Length: 0\r\n\r\n",
+            )?;
+            let mut reply = String::new();
+            let _ = stream.read_to_string(&mut reply);
+            Ok(reply.starts_with("HTTP/1.1 200") || reply.starts_with("HTTP/1.0 200"))
+        })
+        .unwrap_or(false);
+    if !sent {
+        return false;
+    }
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(5) {
+        if !backend_ready() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    false
+}
+
 /// Stop any back end process still running from an older version, so a fresh one can take the port.
+/// It is asked to close normally first; it is ended by force only if it does not.
 fn kill_stale_backend() {
+    if request_shutdown() {
+        return;
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -118,36 +152,90 @@ fn kill_stale_backend() {
     std::thread::sleep(Duration::from_millis(800));
 }
 
-/// Build a diagnostics bundle by running the packaged collector script; returns the saved file path.
-fn collect_diagnostics(app: &AppHandle) -> Option<String> {
-    let dir: PathBuf = app.path().resource_dir().ok()?;
-    let output = run_collector(&dir)?;
-    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if path.is_empty() {
-        None
-    } else {
-        Some(path)
+/// GrepLens's data folder (logs and settings), the same place the back end uses.
+fn data_folder() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("GREPLENS_DATA") {
+        return Some(PathBuf::from(dir));
+    }
+    if cfg!(windows) {
+        return std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("GrepLens"));
+    }
+    match std::env::var_os("XDG_DATA_HOME") {
+        Some(d) if !d.is_empty() => Some(PathBuf::from(d).join("greplens")),
+        _ => home_folder().map(|h| h.join(".local").join("share").join("greplens")),
     }
 }
 
-#[cfg(windows)]
-fn run_collector(dir: &std::path::Path) -> Option<std::process::Output> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    std::process::Command::new("powershell")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(dir.join("collect-diagnostics.ps1"))
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()
+fn home_folder() -> Option<PathBuf> {
+    std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
-#[cfg(not(windows))]
-fn run_collector(dir: &std::path::Path) -> Option<std::process::Output> {
-    std::process::Command::new("sh")
-        .arg(dir.join("collect-diagnostics.sh"))
-        .output()
-        .ok()
+/// Remove API keys (sk-..., AIza...) from text before it is saved for sharing.
+fn redact(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let key_char = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-');
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    let mut kept = 0;
+    while i < bytes.len() {
+        let prefix = if bytes[i..].starts_with(b"sk-") || bytes[i..].starts_with(b"AIza") {
+            if bytes[i] == b's' { 3 } else { 4 }
+        } else {
+            0
+        };
+        if prefix > 0 {
+            let mut end = i + prefix;
+            while end < bytes.len() && key_char(bytes[end]) {
+                end += 1;
+            }
+            if end - (i + prefix) >= 8 {
+                out.push_str(&text[kept..i]);
+                out.push_str("[removed]");
+                i = end;
+                kept = end;
+                continue;
+            }
+        }
+        i += 1;
+    }
+    out.push_str(&text[kept..]);
+    out
+}
+
+/// Gather the logs and basic system information into a folder on the Desktop (or the home folder), with API keys
+/// removed, when the back end will not start; returns the folder's path. Built into GrepLens: no script is run.
+fn collect_diagnostics(app: &AppHandle) -> Option<String> {
+    let data = data_folder()?;
+    let home = home_folder()?;
+    let desktop = home.join("Desktop");
+    let base = if desktop.is_dir() { desktop } else { home };
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    let out = base.join(format!("greplens-diagnostics-{stamp}"));
+    std::fs::create_dir_all(&out).ok()?;
+    let info = format!(
+        "GrepLens diagnostics\nGrepLens version: {}\nOS: {} ({})\nData folder: {}\n",
+        app.package_info().version,
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+        data.display()
+    );
+    std::fs::write(out.join("system-info.txt"), info).ok()?;
+    let mut files: Vec<PathBuf> = std::fs::read_dir(data.join("logs"))
+        .map(|dir| dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "log")).collect())
+        .unwrap_or_default();
+    files.push(data.join("settings.json"));
+    for file in files {
+        if let (Ok(raw), Some(name)) = (std::fs::read(&file), file.file_name()) {
+            let text = String::from_utf8_lossy(&raw);
+            let mut start = text.len().saturating_sub(200_000); // the last 200 KB, cut on a character boundary
+            while !text.is_char_boundary(start) {
+                start += 1;
+            }
+            let tail = &text[start..];
+            let _ = std::fs::write(out.join(name), redact(tail));
+        }
+    }
+    Some(out.to_string_lossy().to_string())
 }
 
 /// Percent-encode text so it is safe inside a data: URL.
@@ -265,7 +353,10 @@ fn main() {
         if let RunEvent::Exit = event {
             EXITING.store(true, Ordering::SeqCst);
             if let Some(child) = handle.state::<Backend>().0.lock().unwrap().take() {
-                stop_tree(child.pid());
+                // a normal close first; force only if the back end does not stop within a few seconds
+                if !request_shutdown() {
+                    stop_tree(child.pid());
+                }
                 let _ = child.kill();
             }
         }
@@ -286,4 +377,15 @@ fn stop_tree(pid: u32) {
 #[cfg(not(windows))]
 fn stop_tree(pid: u32) {
     let _ = std::process::Command::new("pkill").args(["-TERM", "-P", &pid.to_string()]).status();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::redact;
+
+    #[test]
+    fn keys_are_removed_and_other_text_kept() {
+        let text = "key sk-ant-api03-ABCDEFGH123 and AIzaSyD0123456789 but sk-short and naïve text";
+        assert_eq!(redact(text), "key [removed] and [removed] but sk-short and naïve text");
+    }
 }

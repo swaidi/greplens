@@ -16,9 +16,12 @@ jobs:
           $setup = (Get-ChildItem rel/*-setup.exe)[0].FullName
           "Installing $setup"
           Start-Process $setup -ArgumentList "/S" -Wait
-          $dir = Split-Path (Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GrepLens").UninstallString.Trim('"') -Parent
+          # 0.2.0+ installs for all users (HKLM); older versions for the current user (HKCU)
+          $key = @("HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GrepLens", "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\GrepLens") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          $dir = Split-Path (Get-ItemProperty $key).UninstallString.Trim('"') -Parent
           $env:GREPLENS_PORT = "8799"
-          $p = Start-Process "$dir\greplens-backend.exe" -PassThru
+          $backend = @("$dir\backend\greplens-backend.exe", "$dir\greplens-backend.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1  # 0.2.0+ or older layout
+          $p = Start-Process $backend -PassThru
           for ($i = 0; $i -lt 120; $i++) { try { Invoke-RestMethod http://127.0.0.1:8799/api/health | ConvertTo-Json -Compress; break } catch { Start-Sleep 1 } }
           "--- online status"
           try { (Invoke-RestMethod http://127.0.0.1:8799/api/ai/online).source } catch { "status failed: $_" }

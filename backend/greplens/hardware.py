@@ -31,14 +31,31 @@ def cpu_name() -> str:
 def gpus() -> list[str]:
     try:
         if sys.platform == "win32":
-            out = subprocess.check_output(["powershell", "-NoProfile", "-Command",
-                                           "(Get-CimInstance Win32_VideoController).Name"], text=True, timeout=10,
-                                          creationflags=subprocess.CREATE_NO_WINDOW)
-            return [line.strip() for line in out.splitlines() if line.strip()]
+            return _windows_gpus()
         out = subprocess.check_output(["lspci"], text=True, timeout=5)
         return [line.split(":", 2)[-1].strip() for line in out.splitlines() if re.search(r"VGA|3D|Display", line)]
     except Exception:
         return []
+
+
+def _windows_gpus() -> list[str]:
+    """Display adapter names from the Windows registry (read directly: no PowerShell or other program is started)."""
+    import winreg
+    names: list[str] = []
+    display_class = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}"
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, display_class) as root:
+        for i in range(winreg.QueryInfoKey(root)[0]):
+            sub = winreg.EnumKey(root, i)
+            if not sub.isdigit():
+                continue
+            try:
+                with winreg.OpenKey(root, sub) as key:
+                    name = str(winreg.QueryValueEx(key, "DriverDesc")[0]).strip()
+            except OSError:
+                continue
+            if name and name not in names:
+                names.append(name)
+    return names
 
 
 def drives() -> list[dict]:

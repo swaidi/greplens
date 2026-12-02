@@ -1,6 +1,7 @@
 """GrepLens local API (FastAPI). Serves the interface and listens on 127.0.0.1 only."""
 from __future__ import annotations
 
+import json
 import mimetypes
 import os
 import shutil
@@ -13,12 +14,12 @@ from pathlib import Path
 from urllib.parse import quote
 
 import uvicorn
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, db, engine, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, profiles, qa, review, translate, updates
+from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, penlog, profiles, qa, review, translate, updates
 from .config import API_PORT, load_settings, save_settings
 
 @asynccontextmanager
@@ -29,6 +30,7 @@ async def lifespan(_app):
         models.auto_register()  # files already on the computer, e.g. when the setup models step was skipped
     except Exception:  # noqa: BLE001 - never block start-up
         pass
+    instructions.init()
     for doc in db.query("SELECT id FROM documents WHERE status NOT IN ('ready', 'error')"):
         ingest.enqueue(doc["id"])  # finish imports interrupted by closing the app
     review.resume_interrupted()
@@ -69,6 +71,26 @@ def health():
     return {"ok": True, "version": __version__}
 
 
+@app.post("/api/shutdown")
+def shutdown(x_greplens: str | None = Header(default=None)):
+    """Close the back end normally (used by the desktop shell when the window closes).
+
+    The custom header means a web page cannot trigger this: browsers do not send such a header to another site
+    without an approval step that this server never gives.
+    """
+    if x_greplens != "shutdown":
+        raise HTTPException(403, "Not allowed")
+    import threading
+
+    def _stop():
+        try:
+            engine.stop()  # the AI engine processes end first, so nothing is left running or locking files
+        finally:
+            os._exit(0)
+    threading.Timer(0.3, _stop).start()
+    return {"ok": True}
+
+
 @app.get("/api/settings")
 def get_settings():
     return load_settings()
@@ -77,11 +99,17 @@ def get_settings():
 @app.patch("/api/settings")
 def patch_settings(body: dict):
     allowed = {"language", "engine", "threads", "update_check", "author", "setup_complete", "models_dir", "theme", "view", "pen_mode",
-               "tour_seen", "pen_as_touch"}
+               "tour_seen", "pen_as_touch", "pen_log"}
     values = {k: v for k, v in body.items() if k in allowed}
     if isinstance(values.get("models_dir"), str) and values["models_dir"].strip():
         values["models_dir"] = str(Path(values["models_dir"].strip()).expanduser())
     return save_settings(values)
+
+
+@app.post("/api/pen-log")
+def post_pen_log(body: dict):
+    """Pen strokes from the interface; written only when the pen log is turned on."""
+    return {"written": penlog.write(body.get("entries") or [])}
 
 
 @app.get("/api/hardware")
@@ -211,6 +239,7 @@ def delete_workspace(ws_id: str):
     for doc in db.query("SELECT id FROM documents WHERE workspace_id = ?", (ws_id,)):
         delete_document(doc["id"])
     db.execute("DELETE FROM notes WHERE workspace_id = ?", (ws_id,))
+    db.execute("DELETE FROM instructions WHERE workspace_id = ?", (ws_id,))
     db.execute("DELETE FROM workspaces WHERE id = ?", (ws_id,))
     return {"ok": True}
 
@@ -477,9 +506,11 @@ def clear_chat(doc_id: str):
 
 class ReviewBody(BaseModel):
     categories: list[str] = []
-    mode: str = "open"              # open | checklist | instruction
+    mode: str = "open"              # open | checklist | checklist_items | instruction | compare
     checklist: list[str] = []
     instruction: str = ""
+    compare_with: str = ""          # reference document (compare mode)
+    structure: bool = True          # Word formatting checks
 
 
 @app.post("/api/documents/{doc_id}/reviews")
@@ -487,6 +518,12 @@ def start_review(doc_id: str, body: ReviewBody):
     doc = _must("documents", doc_id)
     if doc["status"] != "ready":
         raise HTTPException(409, "The document is still being prepared.")
+    if body.mode == "compare":
+        ref = db.get("documents", body.compare_with) if body.compare_with else None
+        if not ref or ref["workspace_id"] != doc["workspace_id"] or ref["id"] == doc_id:
+            raise HTTPException(400, "Choose another document in this workspace as the reference.")
+        if ref["status"] != "ready":
+            raise HTTPException(409, "The reference document is still being prepared.")
     return review.start(doc_id, body.model_dump())
 
 
@@ -538,6 +575,43 @@ def add_term(body: dict):
 @app.delete("/api/glossary/{term_id}")
 def delete_term(term_id: str):
     db.execute("DELETE FROM glossary WHERE id = ?", (term_id,))
+    return {"ok": True}
+
+
+@app.get("/api/checklists")
+def get_checklists():
+    return json.loads((Path(profiles.__file__).with_name("checklists.json")).read_text(encoding="utf-8"))
+
+
+# ------------------------------------------------------------------ workspace instruction files
+@app.get("/api/workspaces/{ws_id}/instructions")
+def list_instructions(ws_id: str):
+    _must("workspaces", ws_id)
+    return instructions.list_for(ws_id)
+
+
+@app.post("/api/workspaces/{ws_id}/instructions")
+async def add_instructions(ws_id: str, file: UploadFile | None = File(None), name: str = Form(""), text: str = Form("")):
+    _must("workspaces", ws_id)
+    try:
+        if file is not None:
+            text = instructions.read_upload(file.filename, await file.read())
+            name = name or Path(file.filename).stem
+        return instructions.add(ws_id, name, text)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.patch("/api/instructions/{iid}")
+def update_instructions(iid: str, body: dict):
+    _must("instructions", iid)
+    db.update("instructions", iid, {k: (int(v) if k == "enabled" else v) for k, v in body.items() if k in ("name", "enabled", "text")})
+    return db.get("instructions", iid)
+
+
+@app.delete("/api/instructions/{iid}")
+def delete_instructions(iid: str):
+    db.execute("DELETE FROM instructions WHERE id = ?", (iid,))
     return {"ok": True}
 
 
@@ -600,6 +674,19 @@ def start_job(doc_id: str, body: JobBody):
         return jobs.start(doc_id, body.kind, body.params)
     except KeyError as exc:
         raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/workspaces/{ws_id}/create")
+def start_create(ws_id: str, body: JobBody):
+    _must("workspaces", ws_id)
+    if body.kind not in create.KINDS:
+        raise HTTPException(400, f"Unknown output: {body.kind}")
+    return jobs.start(None, f"create_{body.kind}", body.params, workspace_id=ws_id)
+
+
+@app.get("/api/workspaces/{ws_id}/create")
+def workspace_creations(ws_id: str):
+    return {k.removeprefix("create_"): v for k, v in jobs.latest_for_workspace(ws_id).items()}
 
 
 @app.get("/api/documents/{doc_id}/jobs")

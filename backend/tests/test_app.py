@@ -561,3 +561,158 @@ def test_feedback_and_diagnostics(client, tmp_path, monkeypatch):
 def test_pen_as_touch_setting(client):
     assert client.get("/api/settings").json().get("pen_as_touch") is False
     assert client.patch("/api/settings", json={"pen_as_touch": True}).json()["pen_as_touch"] is True
+
+
+def test_instruction_files(client, workspace):
+    from greplens import instructions
+    r = client.post(f"/api/workspaces/{workspace['id']}/instructions",
+                    files={"file": ("house-rules.md", "# Values\nState each value once and cross-reference it.\n\n"
+                                    "# Guarantees\nGuarantees are unconditional and payable on first demand.".encode())}).json()
+    assert r["name"] == "house-rules"
+    listed = client.get(f"/api/workspaces/{workspace['id']}/instructions").json()
+    assert listed[0]["chars"] > 20
+    prompt = instructions.for_prompt(workspace["id"], "guarantee")
+    assert "WORKSPACE INSTRUCTIONS" in prompt and "first demand" in prompt
+    client.patch(f"/api/instructions/{r['id']}", json={"enabled": False})
+    assert instructions.for_prompt(workspace["id"], "guarantee") == ""
+    client.patch(f"/api/instructions/{r['id']}", json={"enabled": True})
+    # long files: the local AI gets only the most relevant parts
+    big = "\n\n".join(f"# Rule {i}\n" + ("filler words " * 60) for i in range(40)) + "\n\n# Retention\nRetention is released after twelve months."
+    client.post(f"/api/workspaces/{workspace['id']}/instructions", data={"name": "big", "text": big})
+    picked = instructions.for_prompt(workspace["id"], "When is retention released?")
+    assert "twelve months" in picked and len(picked) < instructions.LOCAL_BUDGET + 600
+
+
+def test_checklist_presets(client):
+    presets = client.get("/api/checklists").json()
+    contract = next(p for p in presets if p["id"] == "works-contract")
+    assert len(contract["items"]) >= 20
+    assert not any("HMG" in i for i in contract["items"])
+
+
+def test_checklist_one_item_at_a_time(client, pdf_doc):
+    r = client.post(f"/api/documents/{pdf_doc['id']}/reviews",
+                    json={"mode": "checklist_items", "checklist": ["Advance payment guarantee terms are stated",
+                                                                   "Zebra crossings are painted yellow"]}).json()
+    done = wait_review(client, r["id"])
+    assert done["status"] == "done" and done["total"] == 2
+    checklist = [f for f in done["findings"] if f["category"] == "Checklist"]
+    assert checklist and all(f["location"] for f in checklist)
+
+
+def test_compare_with_reference(client, workspace, tmp_path):
+    ref_path, draft_path = tmp_path / "ref.docx", tmp_path / "draft.docx"
+    make_docx(ref_path)
+    d = docx.Document()
+    for line in CONTRACT[:6]:  # Article 6 left out of the draft
+        d.add_paragraph(line.replace("10%", "15%"))
+    d.save(draft_path)
+    ids = []
+    for p in (ref_path, draft_path):
+        with open(p, "rb") as fh:
+            ids.append(wait_ready(client, client.post(f"/api/workspaces/{workspace['id']}/documents",
+                                                      files={"file": (p.name, fh)}).json()["id"])["id"])
+    bad = client.post(f"/api/documents/{ids[1]}/reviews", json={"mode": "compare", "compare_with": ids[1]})
+    assert bad.status_code == 400
+    r = client.post(f"/api/documents/{ids[1]}/reviews", json={"mode": "compare", "compare_with": ids[0]}).json()
+    done = wait_review(client, r["id"])
+    titles = [f["title"] for f in done["findings"] if f["category"] == "Comparison"]
+    assert any("Article 6" in t and "not in this document" in t for t in titles)
+    assert any(f["category"] == "Comparison" and f["segment_id"] for f in done["findings"])
+
+
+def test_word_formatting_checks(client, workspace, tmp_path):
+    from docx.shared import Inches
+    path = tmp_path / "formatting.docx"
+    d = docx.Document()
+    d.add_paragraph("Article 1 - Definitions")
+    for i in range(1, 5):
+        d.add_paragraph(f"1.{i} Typed clause number {i} for the definitions article.")
+    d.add_paragraph("")
+    d.add_paragraph("")
+    d.add_paragraph("Article 2 - Contract Value")
+    table = d.add_table(rows=1, cols=3)
+    table.rows[0].cells[0].text = "Total value"
+    for col in table._tbl.tblGrid.findall("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}gridCol"):
+        col.set("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}w", str(int(Inches(3).twips)))
+    d.save(path)
+    with open(path, "rb") as fh:
+        doc = wait_ready(client, client.post(f"/api/workspaces/{workspace['id']}/documents",
+                                             files={"file": ("formatting.docx", fh)}).json()["id"])
+    done = wait_review(client, client.post(f"/api/documents/{doc['id']}/reviews", json={"mode": "open"}).json()["id"])
+    titles = [f["title"] for f in done["findings"] if f["category"] == "Formatting"]
+    assert "Number typed as text" in titles
+    assert any("empty lines" in t for t in titles)
+    assert "Table extends past the right margin" in titles
+
+
+# ------------------------------------------------------------------ Create panel
+def wait_job(client, job_id, timeout=120):
+    end = time.time() + timeout
+    while time.time() < end:
+        j = client.get(f"/api/jobs/{job_id}").json()
+        if j["status"] in ("done", "error", "cancelled"):
+            return j
+        time.sleep(0.3)
+    raise AssertionError("job did not finish")
+
+
+@pytest.mark.parametrize("kind", ["briefing", "study_guide", "flashcards", "comparison", "timeline", "mindmap",
+                                  "literature_review", "slides"])
+def test_create_outputs(client, workspace, pdf_doc, kind):
+    docs = [d["id"] for d in client.get(f"/api/workspaces/{workspace['id']}").json()["documents"] if d["status"] == "ready"]
+    assert len(docs) >= 2
+    params = {"document_ids": docs[:2], "criteria": ["Advance payment", "Time for completion"]} if kind == "comparison" \
+        else {"document_ids": docs[:2]}
+    job = client.post(f"/api/workspaces/{workspace['id']}/create", json={"kind": kind, "params": params}).json()
+    done = wait_job(client, job["id"])
+    assert done["status"] == "done", done["message"]
+    result = done["result"]
+    assert result["kind"] == kind and len(result["documents"]) == 2
+    flat = json.dumps(result)
+    if kind not in ("timeline",):
+        assert '"segment_id"' in flat  # every output links back to its source
+    word = client.get(f"/api/jobs/{job['id']}/file")
+    assert word.status_code == 200 and word.content[:2] == b"PK"
+    assert client.get(f"/api/workspaces/{workspace['id']}/create").json()[kind]["id"] == job["id"]
+
+
+def test_timeline_dates_sorted():
+    from greplens.create import date_key
+    dates = ["21st October 2026", "2026-01-05", "March 2025", "within 30 days", "05/02/2026"]
+    assert sorted(dates, key=date_key) == ["March 2025", "2026-01-05", "05/02/2026", "21st October 2026", "within 30 days"]
+
+
+def test_pen_log_only_when_on_and_numbers_only(client):
+    from greplens.config import data_dir
+    log = data_dir() / "logs" / "pen.log"
+    if log.exists():
+        log.unlink()
+    entry = {"kind": "pen", "reported": "pen", "tool": "pen", "page": 2, "samples": 40, "rect": [10.5, 20, 600, 800],
+             "first": [5, 6], "moved": 0, "text": "secret clause", "note": {"body": "x"}}
+    assert client.post("/api/pen-log", json={"entries": [entry]}).json()["written"] == 0  # off by default
+    assert not log.exists()
+    assert client.patch("/api/settings", json={"pen_log": True}).json()["pen_log"] is True
+    assert client.post("/api/pen-log", json={"entries": [entry]}).json()["written"] == 1
+    line = log.read_text(encoding="utf-8")
+    assert '"samples": 40' in line and "secret" not in line and "body" not in line
+    made = client.post("/api/diagnostics", json={"description": "", "screenshot": ""}).json()
+    import io
+    import zipfile
+    zf = zipfile.ZipFile(io.BytesIO(client.get(f"/api/diagnostics/{made['name']}").content))
+    assert "logs/pen.log" in zf.namelist()
+    client.patch("/api/settings", json={"pen_log": False})
+
+
+def test_shutdown_needs_the_shell_header(client):
+    # a web page cannot send the custom header, so it cannot close the back end
+    assert client.post("/api/shutdown").status_code == 403
+    assert client.post("/api/shutdown", headers={"X-GrepLens": "other"}).status_code == 403
+
+
+def test_update_saved_to_downloads(tmp_path, monkeypatch):
+    from greplens import updates
+    monkeypatch.setattr(updates.Path, "home", lambda: tmp_path)
+    assert updates._download_folder().name == "updates"  # no Downloads folder: the app's own folder
+    (tmp_path / "Downloads").mkdir()
+    assert updates._download_folder() == tmp_path / "Downloads"
