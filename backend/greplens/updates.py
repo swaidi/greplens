@@ -107,8 +107,9 @@ def _download_and_run(asset_url: str) -> None:
                     _install["done"] += len(chunk)
         if sys.platform == "win32":
             _open_installer(target)
-            _install.update(status="opened-win", message="The installer opened. Follow its steps to update; it closes "
-                            "GrepLens while it installs, and you can reopen GrepLens from its last page.")
+            _install.update(status="opened-win", message="The installer opened. Follow its steps to update (if GrepLens is "
+                            "installed for all users, Windows asks for permission); it closes GrepLens while it "
+                            "installs, and you can reopen GrepLens from its last page.")
             return
         if not os.environ.get("APPIMAGE"):
             # a .deb needs the system's installer, which asks for the password: hand the file to it

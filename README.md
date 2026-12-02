@@ -57,7 +57,8 @@ and no document leaves it; a workspace can optionally use a cloud AI (Claude, Op
 | Storage | SQLite and Chroma in the user data folder; models in a folder the user chooses |
 
 Data folder: `%LOCALAPPDATA%\GrepLens` on Windows, `~/.local/share/greplens` on Linux.
-Install folder (from 0.2.0): `Program Files\GrepLens` on Windows (all users); `/usr/lib/GrepLens` for the .deb.
+Install folder (from 0.2.0): on Windows the installer asks "only for me" (`%LOCALAPPDATA%\GrepLens`, no administrator
+rights needed) or "for all users" (`Program Files\GrepLens`, administrator rights needed); `/usr/lib/GrepLens` for the .deb.
 
 Behavior that security tools can check: the back end is a normal program folder (PyInstaller `--onedir`,
 no UPX, file details on Windows) that listens on 127.0.0.1 only; updates are saved to Downloads and run
