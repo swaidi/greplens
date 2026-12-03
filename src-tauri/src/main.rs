@@ -41,7 +41,6 @@ fn start_backend(app: AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let (mut rx, child) = app
         .shell()
         .command(program.to_string_lossy().to_string())
-        .current_dir(resources.join("backend"))
         .env("GREPLENS_RESOURCES", resources.to_string_lossy().to_string())
         .env("GREPLENS_PORT", PORT.to_string())
         .spawn()?;

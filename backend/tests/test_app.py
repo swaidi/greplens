@@ -716,3 +716,28 @@ def test_update_saved_to_downloads(tmp_path, monkeypatch):
     assert updates._download_folder().name == "updates"  # no Downloads folder: the app's own folder
     (tmp_path / "Downloads").mkdir()
     assert updates._download_folder() == tmp_path / "Downloads"
+
+
+def test_model_paths_with_tilde_are_made_full(tmp_path, monkeypatch, client):
+    """Paths saved as "~/..." before 0.2.1 are found in the home folder or in a folder literally named "~"."""
+    from greplens import models
+    from greplens.config import load_settings, save_settings
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(models.Path, "home", lambda: tmp_path)
+    real = tmp_path / "Dev" / "models"
+    real.mkdir(parents=True)
+    (real / "a.gguf").write_bytes(b"x")
+    literal = tmp_path / "~" / "Old" / "models"  # created by an older version that did not expand "~"
+    literal.mkdir(parents=True)
+    (literal / "b.gguf").write_bytes(b"x")
+    assert models.resolve_path("~/Dev/models/a.gguf") == str(real / "a.gguf")
+    assert models.resolve_path("~/Old/models/b.gguf") == str(literal / "b.gguf")
+    assert models.resolve_path("~/missing.gguf") == str(tmp_path / "missing.gguf")
+    before = load_settings()
+    save_settings({"models_dir": "~/Dev/models",
+                   "models": {"embed": {"id": "bge-m3", "name": "BGE-M3", "path": "~/Old/models/b.gguf", "source": "found"}}})
+    models.fix_saved_paths()
+    after = load_settings()
+    assert after["models_dir"] == str(real)
+    assert after["models"]["embed"]["path"] == str(literal / "b.gguf")
+    save_settings({"models_dir": before.get("models_dir", ""), "models": before.get("models", {})})

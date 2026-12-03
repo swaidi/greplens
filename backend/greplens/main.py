@@ -27,6 +27,10 @@ async def lifespan(_app):
     db.init()
     jobs.init()
     try:
+        models.fix_saved_paths()  # "~/..." paths saved before 0.2.1 become full paths
+    except Exception:  # noqa: BLE001 - never block start-up
+        pass
+    try:
         models.auto_register()  # files already on the computer, e.g. when the setup models step was skipped
     except Exception:  # noqa: BLE001 - never block start-up
         pass
@@ -102,7 +106,7 @@ def patch_settings(body: dict):
                "tour_seen", "pen_as_touch", "pen_log"}
     values = {k: v for k, v in body.items() if k in allowed}
     if isinstance(values.get("models_dir"), str) and values["models_dir"].strip():
-        values["models_dir"] = str(Path(values["models_dir"].strip()).expanduser())
+        values["models_dir"] = models.resolve_path(values["models_dir"].strip())
     return save_settings(values)
 
 
