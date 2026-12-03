@@ -145,6 +145,8 @@ def _start(role: str, model_path: str, port: int) -> None:
     binary = server_binary()
     if not binary:
         raise EngineError("The AI engine (llama-server) was not found in the app folder.")
+    from .models import resolve_path
+    model_path = resolve_path(model_path)  # a full path, whatever folder the back end runs from
     if not os.path.isfile(model_path):
         raise EngineError(f"Model file not found: {model_path}")
     args = [binary, "-m", model_path, "--host", "127.0.0.1", "--port", str(port), "-t", str(threads())]

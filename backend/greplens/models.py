@@ -185,9 +185,52 @@ def installed() -> dict:
     return load_settings().get("models", {})
 
 
+def resolve_path(path: str) -> str:
+    """The full path of a model file or folder.
+
+    "~" means the home folder. Before 0.2.1 a path could be saved with "~" written literally; it worked only
+    because the back end ran from the home folder, where an older version may also have created a folder
+    literally named "~". Both places are checked, so models saved either way are found.
+    """
+    if not path:
+        return path
+    raw = Path(path)
+    expanded = raw.expanduser()
+    candidates = [expanded]
+    if not raw.is_absolute():
+        candidates += [Path.home() / raw, Path.cwd() / raw]  # relative to where the back end used to run
+    for candidate in candidates:
+        if candidate.exists():
+            return str(candidate.resolve())
+    return str(expanded if expanded.is_absolute() else Path.home() / expanded)
+
+
+def fix_saved_paths() -> None:
+    """Replace saved model paths that are not full paths (e.g. "~/Dev/...") with full ones, once at start-up."""
+    settings = load_settings()
+    changes: dict = {}
+    folder = settings.get("models_dir")
+    if folder and resolve_path(folder) != folder:
+        changes["models_dir"] = resolve_path(folder)
+    models = dict(settings.get("models") or {})
+    fixed = False
+    for role, entry in models.items():
+        path = (entry or {}).get("path")
+        if path and not entry.get("ollama_name") and resolve_path(path) != path:
+            models[role] = {**entry, "path": resolve_path(path)}
+            fixed = True
+            _log(f"paths: {role} model {path} -> {models[role]['path']}")
+    if fixed:
+        changes["models"] = models
+    if changes:
+        save_settings(changes)
+
+
 def use_model(model_id: str, path: str, source: str, ollama_name: str | None = None) -> dict:
     model = by_id(model_id)
     models = installed()
+    if not ollama_name:
+        path = resolve_path(path)
     models[model["role"]] = {"id": model_id, "name": model["name"], "path": path, "source": source,
                              **({"ollama_name": ollama_name} if ollama_name else {})}
     save_settings({"models": models})

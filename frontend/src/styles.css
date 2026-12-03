@@ -407,3 +407,15 @@ button.toggle { border: 0; cursor: pointer; }
 .tl-date { font-weight: 700; color: var(--accent-dark); }
 .slide-card { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--soft2); }
 .slide-card ul { margin: 0; padding-inline-start: 20px; }
+
+/* drag and drop for file uploads */
+.drop-overlay { position: absolute; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
+  border: 2px dashed var(--accent); border-radius: inherit; background: color-mix(in srgb, var(--accent-soft) 85%, transparent);
+  pointer-events: none; }
+.drop-overlay.full { position: fixed; inset: 10px; border-radius: 14px; z-index: 400; }
+.drop-overlay span { background: var(--panel); border: 1px solid var(--accent-line); border-radius: 10px; padding: 10px 18px;
+  font-weight: 600; box-shadow: 0 6px 24px rgba(0, 0, 0, .12); }
+.drop-active { outline: 2px dashed var(--accent); outline-offset: 2px; background: var(--accent-soft); }
+.drop-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 410; max-width: min(560px, 92vw);
+  background: var(--panel); border: 1px solid var(--line); border-inline-start: 4px solid var(--danger-text, #c0392b);
+  border-radius: 10px; padding: 10px 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, .15); }

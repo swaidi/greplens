@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { useI18n } from "../i18n";
+import { DropMessage, DropOverlay, useFileDrop } from "../filedrop";
 import { IconClose, IconTrash } from "../icons";
 
 type Instruction = { id: string; name: string; enabled: number; chars: number; text: string };
@@ -19,9 +20,13 @@ export default function InstructionsDialog({ workspaceId, onClose }: { workspace
     try { await api.upload(`/api/workspaces/${workspaceId}/instructions`, f); load(); }
     catch (e) { setError(String(e).replace(/^Error: /, "")); }
   };
+  const drop = useFileDrop(".txt,.md,.docx,.pdf", async (files) => { for (const f of files) await upload(f); }, { multiple: true });
   return (
     <div className="modal-back" onClick={onClose}>
-      <div className="modal" style={{ maxWidth: 620 }} role="dialog" aria-label={t("instructionsTitle")} onClick={(e) => e.stopPropagation()}>
+      <div className="modal" style={{ maxWidth: 620, position: "relative" }} role="dialog" aria-label={t("instructionsTitle")}
+        onClick={(e) => e.stopPropagation()} {...drop.props}>
+        <DropOverlay active={drop.active} label={t("dropHere")} />
+        <DropMessage message={drop.message} />
         <div className="row" style={{ justifyContent: "space-between" }}>
           <h2 style={{ fontSize: 18 }}>{t("instructionsTitle")}</h2>
           <button className="icon-btn" aria-label={t("close")} onClick={onClose}><IconClose /></button>
@@ -29,7 +34,8 @@ export default function InstructionsDialog({ workspaceId, onClose }: { workspace
         <p className="muted small" style={{ margin: 0 }}>{t("instructionsHint")}</p>
         <input ref={fileRef} type="file" hidden accept=".txt,.md,.docx,.pdf"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
-        <div><button className="btn primary" onClick={() => fileRef.current?.click()}>+ {t("addInstructionFile")}</button></div>
+        <div className="row wrap"><button className="btn primary" onClick={() => fileRef.current?.click()}>+ {t("addInstructionFile")}</button>
+          <span className="muted small">{t("orDropHere")}</span></div>
         {error && <div className="error-box small">{error}</div>}
         {!list.length && <span className="muted small">{t("noInstructions")}</span>}
         <div className="col" style={{ maxHeight: 380, overflow: "auto" }}>
