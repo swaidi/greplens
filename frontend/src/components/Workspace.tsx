@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, Doc, download, InkStroke, normalize, Note, Segment, Workspace } from "../api";
 import { useI18n } from "../i18n";
+import { DropMessage, DropOverlay, useFileDrop } from "../filedrop";
 import { IconChevron, IconClose, IconDoc, IconDownload, IconGear, IconHighlight, IconPlus, IconSearch, IconShare, IconUnderline, Logo } from "../icons";
 import type { View } from "../App";
 import PdfView, { colorOf, PenMode } from "./PdfView";
@@ -25,6 +26,9 @@ type OutlineItem = { level: number; label: string; title: string; page: number; 
 type Translation = { text: string; translation: string; glossary: boolean; note: string; source: string; target: string };
 
 const COLORS = ["yellow", "green", "blue", "pink", "orange"];
+
+/** Document types GrepLens can read (file browser and drag and drop). */
+const DOC_TYPES = ".pdf,.docx,.xlsx,.xlsm,.pptx,.txt,.md,.csv";
 
 export default function WorkspaceView({ id, go }: { id: string; go: (v: View) => void }) {
   const { t, lang, setLang } = useI18n();
@@ -280,6 +284,10 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
     setDocId(d.id);
   };
 
+  // drag and drop: anywhere in the workspace adds documents; the "Add revised version" button adds a revision
+  const docDrop = useFileDrop(DOC_TYPES, async (files) => { for (const f of files) await upload(f); }, { multiple: true });
+  const revDrop = useFileDrop(DOC_TYPES, ([f]) => { if (doc) upload(f, doc.id); }, { disabled: !doc });
+
   const onPage = useCallback((n: number, total: number) => setPageInfo([n, total]), []);
   // keep the selection toolbar fully on screen, whatever its width (language, touch sizes)
   const toolbarRef = useRef<HTMLDivElement>(null);
@@ -481,7 +489,9 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   );
 
   return (
-    <div className="app" onClick={() => setDocMenu(false)}>
+    <div className="app" onClick={() => setDocMenu(false)} {...docDrop.props}>
+      <DropOverlay active={docDrop.active} label={t("dropDocuments")} full />
+      <DropMessage message={docDrop.message || revDrop.message} />
       <header className="topbar">
         <button className="brand" onClick={() => go({ name: "home" })} aria-label={t("home")}><Logo />GrepLens</button>
         <strong title={t("workspace")} style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ws?.name}</strong>
@@ -502,13 +512,14 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
             </div>
           )}
         </div>
-        <input ref={fileRef} type="file" hidden accept=".pdf,.docx,.xlsx,.xlsm,.pptx,.txt,.md,.csv"
+        <input ref={fileRef} type="file" hidden accept={DOC_TYPES}
           onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
-        <input ref={revRef} type="file" hidden accept=".pdf,.docx,.xlsx,.xlsm,.pptx,.txt,.md,.csv"
+        <input ref={revRef} type="file" hidden accept={DOC_TYPES}
           onChange={(e) => { const f = e.target.files?.[0]; if (f && doc) upload(f, doc.id); e.target.value = ""; }} />
-        <button className="btn" data-tour="add-doc" onClick={() => fileRef.current?.click()}><IconPlus />{t("addDocument")}</button>
+        <button className="btn" data-tour="add-doc" title={t("dropOrPick")} onClick={() => fileRef.current?.click()}><IconPlus />{t("addDocument")}</button>
         <button className="btn" onClick={() => setShowInstructions(true)} title={t("instructionsHint")}>{t("instructionsBtn")}</button>
-        {doc && <button className="btn" data-tour="add-rev" onClick={() => revRef.current?.click()}>{t("addRevision")}</button>}
+        {doc && <button className={`btn ${revDrop.active ? "drop-active" : ""}`} data-tour="add-rev" title={t("dropRevision")}
+          onClick={() => revRef.current?.click()} {...revDrop.props}>{t("addRevision")}</button>}
         <span className="grow" />
         {doc && <button className="btn" data-tour="export" onClick={() => download(`/api/documents/${doc.id}/export.docx`)}><IconDownload />{t("exportWord")}</button>}
         <button className="btn" onClick={() => download(`/api/workspaces/${id}/package`)}><IconShare />{t("sharePkg")}</button>

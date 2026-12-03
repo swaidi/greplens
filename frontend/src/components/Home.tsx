@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, appVersion, Profile, Workspace } from "../api";
 import { useI18n } from "../i18n";
+import { DropMessage, DropOverlay, useFileDrop } from "../filedrop";
 import { IconDownload, IconGear, Logo } from "../icons";
 import { OnlineProblem } from "./OnlineAI";
 import type { View } from "../App";
@@ -102,9 +103,12 @@ export default function Home({ go }: { go: (v: View) => void }) {
       load();
     } catch (e) { setMessage(String(e)); }
   };
+  const pkgDrop = useFileDrop(".greplens,.zip", ([f]) => importPkg(f));
 
   return (
-    <div>
+    <div {...pkgDrop.props} style={{ minHeight: "100vh" }}>
+      <DropOverlay active={pkgDrop.active} label={t("dropPackage")} full />
+      <DropMessage message={pkgDrop.message} />
       <header className="topbar">
         <span className="brand"><Logo />GrepLens{version && <span className="muted small" style={{ fontWeight: 500, marginInlineStart: 6 }}>{version}</span>}</span>
         <span className="grow" />

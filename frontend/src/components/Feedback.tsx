@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, download } from "../api";
 import { useI18n } from "../i18n";
+import { DropMessage, DropOverlay, useFileDrop } from "../filedrop";
 
 /** Open the Report a problem dialog from anywhere (the ? menu, Settings, a toolbar). */
 export const openFeedback = () => window.dispatchEvent(new CustomEvent("gl-feedback"));
@@ -56,9 +57,13 @@ function Feedback({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const shotDrop = useFileDrop("image/*", ([f]) => pickShot(f));
   return (
     <div className="tour-back" onClick={onClose}>
-      <div className="modal col" style={{ maxWidth: 520, gap: 14 }} role="dialog" aria-label={t("reportTitle")} onClick={(e) => e.stopPropagation()}>
+      <div className="modal col" style={{ maxWidth: 520, gap: 14, position: "relative" }} role="dialog" aria-label={t("reportTitle")}
+        onClick={(e) => e.stopPropagation()} {...shotDrop.props}>
+        <DropOverlay active={shotDrop.active} label={t("dropScreenshot")} />
+        <DropMessage message={shotDrop.message} />
         <h2 style={{ fontSize: 19, margin: 0 }}>{t("reportTitle")}</h2>
         {done ? (
           <>

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Answer, api, ChatRow, Doc, Finding, Note, Profile, Review, Segment, Workspace } from "../api";
 import { Key, useI18n } from "../i18n";
+import { DropMessage, useFileDrop } from "../filedrop";
 import { IconDoc } from "../icons";
 import { CategoryPicker } from "./Home";
 import ToolsTab, { MindNode, Question } from "./Tools";
@@ -211,6 +212,7 @@ function ReviewTab({ doc, workspace, cats, setCats, onJump, reloadNotes }: TabPr
     try { return JSON.parse(localStorage.getItem("greplens.checklists") ?? "{}"); } catch { return {}; }
   });
   const fileRef = useRef<HTMLInputElement>(null);
+  const checklistDrop = useFileDrop(".txt,.md,.csv", async ([f]) => setChecklist((await f.text()).trim()));
 
   useEffect(() => { if (doc) api.get<Review>(`/api/documents/${doc.id}/reviews/latest`).then((r) => setReview(r?.id ? r : null)); }, [doc?.id]); // eslint-disable-line
   useEffect(() => {
@@ -274,8 +276,9 @@ function ReviewTab({ doc, workspace, cats, setCats, onJump, reloadNotes }: TabPr
                 {presets.map((p) => <option key={p.id} value={p.id}>{lang === "ar" ? p.name_ar : p.name} ({p.items.length})</option>)}
               </select>
             )}
-            <textarea className="input" rows={5} dir="auto" placeholder={t("checklistPlaceholder")} value={checklist}
-              onChange={(e) => setChecklist(e.target.value)} />
+            <textarea className={`input ${checklistDrop.active ? "drop-active" : ""}`} rows={5} dir="auto" placeholder={t("checklistPlaceholder")}
+              value={checklist} onChange={(e) => setChecklist(e.target.value)} title={t("dropChecklist")} {...checklistDrop.props} />
+            <DropMessage message={checklistDrop.message} />
             <input ref={fileRef} type="file" accept=".txt,.md,.csv" hidden onChange={async (e) => {
               const f = e.target.files?.[0]; if (f) setChecklist((await f.text()).trim()); e.target.value = ""; }} />
             <div className="row wrap">
