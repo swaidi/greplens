@@ -723,9 +723,26 @@ def export_word(doc_id: str):
 
 
 @app.get("/api/workspaces/{ws_id}/package")
-def export_package(ws_id: str):
+def export_package(ws_id: str, include: str = ""):
     _must("workspaces", ws_id)
-    data, name = package.export(ws_id)
+    try:
+        data, name = package.export(ws_id, include or None)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _download(data, name, "application/zip")
+
+
+@app.get("/api/packages/export")
+def export_packages(ids: str, include: str = ""):
+    wanted = [i for i in ids.split(",") if i]
+    if not wanted:
+        raise HTTPException(400, "Choose at least one workspace.")
+    for i in wanted:
+        _must("workspaces", i)
+    try:
+        data, name = package.export_many(wanted, include or None)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     return _download(data, name, "application/zip")
 
 

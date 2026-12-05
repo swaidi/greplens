@@ -112,8 +112,12 @@ export default function Home({ go }: { go: (v: View) => void }) {
   };
   const importPkg = async (file: File) => {
     try {
-      const r = await api.upload<{ workspace_id: string; name: string; notes: number; documents: number }>("/api/packages/import", file);
-      setMessage(`${r.name}: +${r.documents} ${t("documents")}, +${r.notes} ${t("notesCount")}`);
+      const r = await api.upload<{ workspace_id: string; name: string; notes: number; documents: number;
+        workspaces: { name: string }[]; skills: number; skipped_skills: { name: string }[] }>("/api/packages/import", file);
+      const who = r.workspaces.length > 1 ? `${r.workspaces.length} ${t("workspacesCount")}` : r.name;
+      setMessage(`${who}: +${r.documents} ${t("documents")}, +${r.notes} ${t("notesCount")}`
+        + (r.skills ? `, +${r.skills} ${t("skillsCount")}` : "")
+        + (r.skipped_skills.length ? `. ${t("pkgSkippedSkills")}: ${r.skipped_skills.map((s) => s.name).join(", ")}` : ""));
       load();
     } catch (e) { setMessage(String(e)); }
   };
