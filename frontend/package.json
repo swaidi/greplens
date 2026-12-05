@@ -1,7 +1,7 @@
 {
   "name": "greplens-ui",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "scripts": {
     "copy-pdfjs": "node scripts/copy-pdfjs.mjs",

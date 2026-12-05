@@ -51,6 +51,8 @@ def add_document(workspace_id: str, filename: str, source: Path, revision_of: st
         raise ValueError(f"Unsupported file type: {Path(filename).suffix}")
     doc = {"id": document_id or db.new_id(), "workspace_id": workspace_id, "filename": filename, "kind": kind,
            "status": "queued", "progress": 0, "created": db.now(), "revision_of": revision_of}
+    from .problems import check_file
+    check_file(source, kind)  # protected or unreadable files are explained, not added
     target = original_path(doc)
     shutil.copyfile(source, target)
     doc["sha256"] = sha256_of(target)
@@ -81,7 +83,11 @@ def _run() -> None:
             process(doc_id)
         except Exception as exc:  # keep the worker alive; report the error on the document
             traceback.print_exc()
-            _set(doc_id, "error", 0, str(exc))
+            from . import problems
+            code = problems.classify(f"{exc} {exc.__cause__ or ''}")
+            message = {"GL-PDF-02": problems.PROTECTED, "GL-PDF-01": problems.PASSWORD}.get(code, str(exc))
+            problems.record(code, message)
+            _set(doc_id, "error", 0, f"{code}: {message}")
 
 
 def process(doc_id: str) -> None:

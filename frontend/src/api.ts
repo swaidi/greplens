@@ -35,6 +35,9 @@ export type Review = {
 };
 export type Profile = { id: string; name: string; name_ar: string; persona: string; focus: string[]; builtin: boolean };
 
+/** An error from GrepLens with a problem number; notice = a known situation to explain, not a fault. */
+export type AppError = Error & { code?: string; title?: string; notice?: boolean };
+
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, headers: {} };
   if (body instanceof FormData) init.body = body;
@@ -50,9 +53,13 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
     throw new Error("GrepLens's background service stopped unexpectedly and is restarting. Wait a few seconds and try again.");
   }
   if (!res.ok) {
-    let detail = res.statusText;
+    let detail: unknown = res.statusText;
     try { detail = (await res.json()).detail ?? detail; } catch { /* not JSON */ }
-    throw new Error(detail);
+    if (detail && typeof detail === "object" && "message" in detail) {
+      const d = detail as { code?: string; title?: string; message: string; notice?: boolean };
+      throw Object.assign(new Error(d.message), { code: d.code, title: d.title, notice: !!d.notice }) as AppError;
+    }
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
   return res.json() as Promise<T>;
 }

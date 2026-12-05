@@ -92,6 +92,8 @@ def _run(row: dict) -> None:
     except Exception as exc:
         traceback.print_exc()
         db.update("jobs", job.id, {"status": "error", "message": str(exc), "updated": db.now()})
+        from . import problems
+        problems.record("GL-JOB-01", f"{row['kind']}: {exc}")
 
 
 def get(job_id: str) -> dict | None:

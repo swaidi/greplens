@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, penlog, profiles, qa, skills, review, translate, updates
+from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, penlog, profiles, problems, qa, skills, review, translate, updates
 from .config import API_PORT, load_settings, save_settings
 
 @asynccontextmanager
@@ -279,6 +280,9 @@ async def upload(ws_id: str, file: UploadFile = File(...), revision_of: str | No
         shutil.copyfileobj(file.file, tmp)
     try:
         return ingest.add_document(ws_id, file.filename, Path(tmp.name), revision_of or None)
+    except problems.Notice as notice:
+        problems.record(notice.code, file.filename)
+        raise HTTPException(422, notice.detail()) from notice
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from exc
     finally:
@@ -751,6 +755,7 @@ async def import_package(file: UploadFile = File(...)):
     try:
         return package.import_package(await file.read())
     except (ValueError, KeyError) as exc:
+        problems.record("GL-PKG-01", str(exc))
         raise HTTPException(400, str(exc)) from exc
 
 
@@ -880,6 +885,38 @@ def download_diagnostics(name: str):
     if not file.is_file() or not safe.endswith(".zip"):
         raise HTTPException(404, "Not found.")
     return FileResponse(file, filename=safe, media_type="application/zip")
+
+
+class ReportBody(BaseModel):
+    sender: str = ""
+    subject: str = ""
+    body: str = ""
+    screenshot: str = ""
+
+
+@app.get("/api/report/draft")
+def report_draft():
+    from . import diagnostics
+    return diagnostics.draft()
+
+
+@app.post("/api/report")
+def send_report(body: ReportBody):
+    """Save the report file and open the email app and the file's folder (nothing is sent by GrepLens)."""
+    from . import diagnostics
+    if body.sender.strip() and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", body.sender.strip()):
+        raise HTTPException(400, "Check the email address, or leave it empty.")
+    return diagnostics.send_report(body.sender, body.subject.strip() or "GrepLens problem report", body.body,
+                                   body.screenshot, open_apps=not os.environ.get("GREPLENS_TEST"))
+
+
+@app.post("/api/report/show")
+def show_report(body: dict):
+    from . import diagnostics
+    path = diagnostics._report_folder() / os.path.basename(str(body.get("name", "")))
+    if not path.is_file():
+        raise HTTPException(404, "The report file was moved or deleted.")
+    return {"ok": diagnostics.show_file(path)}
 
 
 @app.get("/api/feedback-email")

@@ -18,6 +18,7 @@ import InstructionsDialog from "./InstructionsDialog";
 import { MindMapView, MindNode, Question, QuizView } from "./Tools";
 import { HelpButton } from "./Tour";
 import { ExportDialog } from "./PackageExport";
+import { showError } from "./Feedback";
 
 export type Selection = { page: number; rects: number[][]; quote: string; segment_id: string | null; start: number | null;
   end: number | null; x: number; y: number };
@@ -281,9 +282,13 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   };
 
   const upload = async (file: File, revisionOf?: string) => {
-    const d = await api.upload<Doc>(`/api/workspaces/${id}/documents`, file, revisionOf ? { revision_of: revisionOf } : {});
-    await loadWs();
-    setDocId(d.id);
+    try {
+      const d = await api.upload<Doc>(`/api/workspaces/${id}/documents`, file, revisionOf ? { revision_of: revisionOf } : {});
+      await loadWs();
+      setDocId(d.id);
+    } catch (e) {
+      showError(e);  // a protected file is explained in a notice; other problems show their number
+    }
   };
 
   // drag and drop: anywhere in the workspace adds documents; the "Add revised version" button adds a revision
@@ -469,9 +474,14 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
           {doc?.status === "needs_model" && <NeedsSearchModel onReady={loadWs} />}
           {doc && doc.status !== "ready" && doc.status !== "needs_model" && (
             <div className="card col" style={{ width: "100%", maxWidth: 560, marginTop: 40 }}>
-              <strong>{doc.status === "error" ? t("error") : t("preparing")}</strong>
+              <strong>{doc.status === "error" ? t("fileCantOpen") : t("preparing")}</strong>
               {doc.status !== "error" && <div className="bar"><div style={{ width: `${doc.progress * 100}%` }} /></div>}
               <span className="muted small">{doc.message}</span>
+              {doc.status === "error" && (
+                <div className="row" style={{ justifyContent: "flex-end" }}>
+                  <button className="btn" onClick={async () => { await api.del(`/api/documents/${doc.id}`); await loadWs(); }}>{t("removeDoc")}</button>
+                </div>
+              )}
             </div>
           )}
           {doc?.status === "ready" && doc.kind === "pdf" && (

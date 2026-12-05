@@ -127,6 +127,8 @@ def _download_and_run(asset_url: str) -> None:
     except Exception as exc:
         _log(f"install failed: {exc!r}")
         _install.update(status="error", message=f"The update could not be downloaded: {exc}")
+        from . import problems
+        problems.record("GL-UPD-01", str(exc))
 
 
 def _open_installer(installer: Path) -> None:

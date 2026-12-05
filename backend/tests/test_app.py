@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 os.environ["GREPLENS_FAKE_AI"] = "1"
+os.environ["GREPLENS_TEST"] = "1"
 os.environ["GREPLENS_DATA"] = tempfile.mkdtemp(prefix="greplens-test-")
 
 import docx  # noqa: E402
@@ -862,3 +863,40 @@ def test_skill_file_install_and_use(client, workspace):
     r = client.post("/api/skills/install", json={"draft_id": d2["draft_id"], "approve_warning": True})
     assert r.status_code == 403
     client.delete(f"/api/profiles/{skill['id']}")
+
+
+def test_protected_pdf_is_a_notice(client, workspace, tmp_path):
+    # a copy-protected PDF (publisher DRM): an encryption handler other than the standard one
+    path = tmp_path / "guide.pdf"
+    path.write_bytes(b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\n"
+                     b"3 0 obj<</Filter/FOPN_foweb/V 2/Length 128>>endobj\n"
+                     b"trailer<</Root 1 0 R/Encrypt 3 0 R/ID[<01><01>]>>\n%%EOF")
+    with open(path, "rb") as fh:
+        r = client.post(f"/api/workspaces/{workspace['id']}/documents", files={"file": ("guide.pdf", fh)})
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert detail["notice"] and detail["code"] == "GL-PDF-02" and "Adobe Reader" in detail["message"]
+    # a password-protected PDF
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "secret")
+    locked = tmp_path / "locked.pdf"
+    doc.save(locked, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="pw", owner_pw="pw")
+    with open(locked, "rb") as fh:
+        r = client.post(f"/api/workspaces/{workspace['id']}/documents", files={"file": ("locked.pdf", fh)})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "GL-PDF-01"
+    names = [d["filename"] for d in client.get(f"/api/workspaces/{workspace['id']}").json()["documents"]]
+    assert "guide.pdf" not in names and "locked.pdf" not in names
+    # the report window suggests the last problem
+    draft = client.get("/api/report/draft").json()
+    assert draft["code"] == "GL-PDF-01" and draft["to"]
+
+
+def test_problem_report(client):
+    r = client.post("/api/report", json={"sender": "not-an-email", "subject": "x", "body": "y"})
+    assert r.status_code == 400
+    r = client.post("/api/report", json={"sender": "me@example.com", "subject": "GL-PDF-02 · Copy-protected PDF · guide",
+                                         "body": "It shows an error when I add it."}).json()
+    assert r["name"].endswith(".zip") and "Reply to: me@example.com" in r["body"] and not r["email_opened"]
+    with zipfile.ZipFile(r["path"]) as zf:
+        text = zf.read("what-happened.txt").decode()
+        assert "Subject: GL-PDF-02" in text and "It shows an error" in text and "system-info.txt" in zf.namelist()
