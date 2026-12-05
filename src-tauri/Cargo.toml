@@ -13,6 +13,11 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 tauri-plugin-shell = "2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# read which device (pen, eraser, touch, mouse) moved, which the web engine does not report on Linux
+gtk = "0.18"
+webkit2gtk = "2.0"
+
 [profile.release]
 strip = true
 lto = true

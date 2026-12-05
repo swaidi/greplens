@@ -209,6 +209,22 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
     return () => window.removeEventListener("keydown", onKey);
   }, [undo, redo]);
   const docPaneRef = useRef<HTMLElement | null>(null);
+  // the document toolbar slides away while scrolling down and comes back on scrolling up, at the top edge, or from its handle
+  const [barHidden, setBarHidden] = useState(false);
+  useEffect(() => {
+    const el = docPaneRef.current;
+    if (!el) return;
+    let last = el.scrollTop;
+    const onScroll = () => {
+      const top = el.scrollTop, delta = top - last;
+      if (top < 80) setBarHidden(false);
+      else if (delta > 8) setBarHidden(true);
+      else if (delta < -8) setBarHidden(false);
+      if (Math.abs(delta) > 8 || top < 80) last = top;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [docId]);
   const getDocPane = useCallback(() => docPaneRef.current, []);
   useTapGestures(getDocPane, undo, redo);
   // save the strokes drawn so far as ink notes (one per page)
@@ -393,8 +409,15 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   };
   const docPane = (
         <section ref={docPaneRef} className="doc-pane" aria-label="Document">
+          {doc?.status === "ready" && ( // always in place (no layout shift); active only while the toolbar is hidden
+            <div className={`bar-reveal ${barHidden ? "on" : ""}`} onPointerEnter={(e) => { if (barHidden && !e.buttons) setBarHidden(false); }}>
+              {barHidden && <button className="bar-handle" onClick={() => setBarHidden(false)} aria-label={t("showToolbar")} title={t("showToolbar")}>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+              </button>}
+            </div>
+          )}
           {doc?.status === "ready" && (
-            <div className="doc-toolbar">
+            <div className={`doc-toolbar ${barHidden && !outlineOpen ? (penOn ? "mini" : "hidden") : ""}`} aria-hidden={barHidden && !penOn && !outlineOpen}>
               <button className={`btn ${outlineOpen ? "soft" : ""}`} aria-expanded={outlineOpen} onClick={openOutline}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
                 {t("outline")}</button>
@@ -405,14 +428,13 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                   {t("penTool")}</button>
               )}
               {penOn && (
-                <div className="pen-bar" role="group" aria-label={t("penTool")}>
+                <div className="pen-bar" role="group" aria-label={t("penTool")} title={t("penHint")}>
                   {["#D92D20", "#1D4F91", "#17202B", "#1F6B3A"].map((c) => (
                     <button key={c} className={`pen-dot ${penColor === c ? "on" : ""}`} style={{ background: c }}
                       aria-label={`${t("penColor")} ${c}`} aria-pressed={penColor === c} onClick={() => setPenColor(c)} />
                   ))}
                   <button className="btn small" onClick={undoStroke}>{t("penUndo")}</button>
                   <button className="btn small primary" onClick={finishPen}>{t("penDone")}</button>
-                  <span className="muted small">{t("penHint")}</span>
                 </div>
               )}
               <button className="btn icon-only" data-tour="undo" aria-label={t("undo")} title={`${t("undo")} (Ctrl+Z)`} disabled={!(penOn ? penPast.current.length : history.canUndo())}
@@ -425,7 +447,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                 <option value="margin">{t("viewMargin")}</option>
                 <option value="page">{t("viewPage")}</option>
               </select>
-              {doc.kind === "pdf" && (
+              {doc.kind === "pdf" && !penOn && (
                 <select data-tour="pen-mode" className="input view-pick" value={penMode} aria-label={t("penMode")} title={t("penModeHint")}
                   onChange={(e) => setPenMode(e.target.value as PenMode)}>
                   <option value="draw">{t("penDraws")}</option>

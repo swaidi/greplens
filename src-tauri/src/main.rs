@@ -279,6 +279,41 @@ __SAVED__
     format!("data:text/html,{}", encode(&html))
 }
 
+/// Linux: the web engine (WebKitGTK) reports a pen as a mouse, with no pressure or tilt. GTK itself knows which
+/// device moved (pen tip, eraser, touch screen or mouse), so GrepLens reads it here and tells the page whenever the
+/// device changes. The pen hovers before it touches, so the page knows it is a pen before the first stroke starts.
+#[cfg(target_os = "linux")]
+fn watch_pen(window: &tauri::WebviewWindow) {
+    let _ = window.with_webview(|wv| {
+        use gtk::prelude::*;
+        use webkit2gtk::WebViewExt;
+        let view: webkit2gtk::WebView = wv.inner();
+        let last = std::rc::Rc::new(std::cell::Cell::new(""));
+        let target = view.clone();
+        view.connect_event(move |_, event| {
+            use gtk::gdk::{EventType, InputSource};
+            if !matches!(event.event_type(), EventType::MotionNotify | EventType::ButtonPress | EventType::ProximityIn
+                | EventType::TouchBegin) {
+                return gtk::glib::Propagation::Proceed;
+            }
+            let kind = match event.source_device().map(|d| d.source()) {
+                Some(InputSource::Pen) => "pen",
+                Some(InputSource::Eraser) => "eraser",
+                Some(InputSource::Touchscreen) => "touch",
+                Some(_) => "mouse",
+                None => return gtk::glib::Propagation::Proceed,
+            };
+            if last.get() != kind {
+                last.set(kind);
+                let script = format!("window.__glInput && window.__glInput('{kind}')");
+                #[allow(deprecated)] // evaluate_javascript needs WebKitGTK 2.40; this works on older systems too
+                target.run_javascript(&script, None::<&gtk::gio::Cancellable>, |_| {});
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    });
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
@@ -301,6 +336,8 @@ fn main() {
             }
 
             let window = app.get_webview_window("main").expect("main window");
+            #[cfg(target_os = "linux")]
+            watch_pen(&window);
             let app_handle = app.handle().clone();
             std::thread::spawn(move || {
                 // Wait for the back end. If it answers, open it; if it gives up or takes too long, show the page.
