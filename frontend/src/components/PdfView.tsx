@@ -3,9 +3,11 @@ import * as pdfjs from "pdfjs-dist";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import type { InkStroke, Note } from "../api";
-import { samples, trackStroke, type StrokeLog } from "../penlog";
+import { loadCalibration, penXY, samples, trackStroke, type StrokeLog } from "../penlog";
+
+loadCalibration(); // the pen calibration, if one was saved in the Pen test
 import type { Jump, Selection } from "./Workspace";
-import { isLine, makesX, pointerKind, sameStroke, strokesCrossed, strokesHit, useFingerScroll } from "../gestures";
+import { isLine, makesX, nativeEraser, penWasSeen, pointerKind, sameStroke, strokesCrossed, strokesHit, useFingerScroll } from "../gestures";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
 const COLORS: Record<string, string> = { yellow: "#FFE58A", green: "#BDEBC8", blue: "#BFDDFB", pink: "#F9C9DD", orange: "#FFC999" };
@@ -135,7 +137,7 @@ export default function PdfView({ url, notes, numbers, activeNote, jump, onSelec
           <div key={i} ref={(el) => { pageRefs.current[i] = el; }} data-page={i + 1} className="page-row">
             <div className="page-wrap">
               <PdfPage pdf={pdf} number={i + 1} scale={scale} width={width} height={size.h * scale}
-                notes={notes.filter((n) => n.page === i + 1 && n.rects?.length && n.mark !== "ink")} numbers={numbers} activeNote={activeNote}
+                notes={notes.filter((n) => n.page === i + 1 && n.rects?.length && n.mark !== "ink" && n.mark !== "textbox")} numbers={numbers} activeNote={activeNote}
                 inkNotes={notes.filter((n) => n.page === i + 1 && n.mark === "ink" && n.ink?.length)}
                 onNoteClick={onNoteClick} flash={jump && jump.page === i + 1 ? jump : null} pen={pen} />
               {renderOverlay?.(i + 1, size.h * scale, width)}
@@ -212,7 +214,7 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
   // a pen touching the page with the Pen tool off: draws or highlights once it moves, a tap stays a tap
   const penStroke = useRef<{ id: number; points: number[][]; client: number[][]; started: boolean } | null>(null);
-  const isEraser = (e: React.PointerEvent) => pointerKind(e) === "pen" && (e.button === 5 || (e.buttons & 32) !== 0);
+  const isEraser = (e: React.PointerEvent) => pointerKind(e) === "pen" && (nativeEraser() || e.button === 5 || (e.buttons & 32) !== 0);
   // an X: two straight strokes crossing within a few seconds; it deletes the lines it crosses and is not kept itself
   const lastLine = useRef<{ points: number[][]; at: number } | null>(null);
   const eraseCrossed = (first: number[][], second: number[][]) => {
@@ -272,7 +274,8 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
   };
   const pagePoint = (e: React.PointerEvent, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
-    return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
+    const [x, y] = penXY(e);
+    return [(x - r.left) / r.width, (y - r.top) / r.height];
   };
   const ref = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -331,7 +334,7 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
         if ((e.target as HTMLElement).closest(".sticky, .sticky-icon, .page-pop, .badge, button, textarea, input")) return;
         e.preventDefault(); // no text selection: the pen draws or highlights instead
         try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ } // from the first touch
-        penStroke.current = { id: e.pointerId, points: [pagePoint(e, e.currentTarget)], client: [[e.clientX, e.clientY]], started: false };
+        penStroke.current = { id: e.pointerId, points: [pagePoint(e, e.currentTarget)], client: [penXY(e)], started: false };
         strokeLog.current = trackStroke(e, e.currentTarget, pen.mode === "highlight" ? "highlight" : "draw", number, scale);
       }}
       onPointerMoveCapture={(e) => {
@@ -339,7 +342,7 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
         const st = penStroke.current;
         if (!st || st.id !== e.pointerId) return;
         addSamples(e, e.currentTarget, st.points, st.client);
-        if (!st.started && Math.hypot(e.clientX - st.client[0][0], e.clientY - st.client[0][1]) > 2) {
+        if (!st.started && Math.hypot(penXY(e)[0] - st.client[0][0], penXY(e)[1] - st.client[0][1]) > 2) {
           st.started = true;
           if (pen.mode === "highlight") startLive(st, colorOf(pen.highlightColor), 14, 0.45);
           else startLive(st, pen.color, pen.width * scale);
@@ -395,10 +398,12 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
       {pen.on && (
         <div className="ink-input"
           onPointerDown={(e) => {
-            if ((pointerKind(e) === "touch" && !pen.asTouch) || isEraser(e)) return; // fingers scroll, never draw; the eraser is handled above
+            const kind = pointerKind(e);
+            if ((kind === "touch" && !pen.asTouch) || isEraser(e)) return; // fingers scroll, never draw; the eraser is handled above
+            if (kind === "mouse" && penWasSeen()) return; // with a pen in use, only the pen draws (the mouse can still click)
             e.currentTarget.setPointerCapture(e.pointerId);
             const r = e.currentTarget.getBoundingClientRect();
-            const st = { id: e.pointerId, color: pen.color, width: pen.width, points: [toPage(e.clientX, e.clientY, r)] };
+            const st = { id: e.pointerId, color: pen.color, width: pen.width, points: [toPage(...penXY(e), r)] };
             inkStroke.current = st;
             startLive(st, st.color, st.width * scale);
             strokeLog.current = trackStroke(e, e.currentTarget, "pen", number, scale);

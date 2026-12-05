@@ -1195,11 +1195,13 @@ dependencies = [
 
 [[package]]
 name = "greplens"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
+ "gtk",
  "tauri",
  "tauri-build",
  "tauri-plugin-shell",
+ "webkit2gtk",
 ]
 
 [[package]]

@@ -123,3 +123,92 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+# ------------------------------------------------------------------ Report a problem (0.3.1)
+SUPPORT_EMAIL = "dev.oasis006@passmail.net"
+
+
+def short_system() -> str:
+    return f"GrepLens {__version__} · {platform.system()} {platform.release()} ({platform.machine()})"
+
+
+def draft() -> dict:
+    """What the report window starts with: the address, a suggested subject, and the system line."""
+    from . import problems
+    last = problems.latest()
+    return {"to": SUPPORT_EMAIL, "system": short_system(),
+            "code": last["code"] if last else "GL-APP-00",
+            "type": last["type"] if last else problems.CATALOG["GL-APP-00"],
+            "detail": last["detail"] if last else "",
+            "catalog": [{"code": k, "type": v} for k, v in problems.CATALOG.items()]}
+
+
+def _report_folder() -> Path:
+    downloads = Path.home() / "Downloads"
+    folder = downloads if downloads.is_dir() and not os.environ.get("GREPLENS_TEST") else data_dir() / "diagnostics"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def _open(target: str) -> bool:
+    """Open a mailto: link or a folder with the system, outside the GrepLens window."""
+    import subprocess
+    try:
+        if sys.platform == "win32":
+            os.startfile(target)  # type: ignore[attr-defined]
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", target], start_new_session=True)
+        else:
+            from .config import system_env
+            subprocess.Popen(["xdg-open", target], env=system_env(), start_new_session=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return True
+    except OSError:
+        return False
+
+
+def show_file(path: Path) -> bool:
+    """Open the folder holding the file (selected, where the system allows it)."""
+    import subprocess
+    if sys.platform == "win32":
+        try:
+            subprocess.Popen(["explorer", f"/select,{path}"])
+            return True
+        except OSError:
+            return False
+    if sys.platform == "darwin":
+        try:
+            subprocess.Popen(["open", "-R", str(path)], start_new_session=True)
+            return True
+        except OSError:
+            return False
+    return _open(str(path.parent))
+
+
+def email_text(sender: str, subject: str, body: str, filename: str) -> str:
+    lines = [body.strip() or "(no description)", "", "--", short_system()]
+    if sender.strip():
+        lines.append(f"Reply to: {sender.strip()}")
+    lines.append(f"Attached: {filename}")
+    return "\n".join(lines)
+
+
+def send_report(sender: str, subject: str, body: str, screenshot_b64: str = "", open_apps: bool = True) -> dict:
+    """Save the report file, then open the email app (filled in) and the folder holding the file.
+
+    Nothing is sent by GrepLens: the user attaches the file and sends the email from their own email app.
+    """
+    from urllib.parse import quote
+    name = f"greplens-report-{datetime.datetime.now():%Y%m%d-%H%M%S}.zip"
+    text = email_text(sender, subject, body, name)
+    data = build_zip(f"Subject: {subject}\nFrom: {sender or '-'}\n\n{text}", screenshot_b64)
+    path = _report_folder() / name
+    path.write_bytes(data)
+    mailto = f"mailto:{SUPPORT_EMAIL}?subject={quote(subject)}&body={quote(text[:1800])}"
+    opened = folder = False
+    if open_apps:
+        opened = _open(mailto)
+        folder = show_file(path)
+    return {"name": name, "path": str(path), "to": SUPPORT_EMAIL, "subject": subject, "body": text,
+            "email_opened": opened, "folder_opened": folder}

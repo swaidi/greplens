@@ -11,8 +11,11 @@ export type Segment = {
   paragraph: number; location: string; text: string; bbox: number[];
 };
 export type InkStroke = { color: string; width: number; points: number[][] };
+/** A text box's look: fs = font size as a fraction of the page width (so it scales with zoom). */
+export type TextStyle = { fs?: number; font?: "sans" | "serif" | "mono"; bold?: boolean; italic?: boolean; underline?: boolean;
+  strike?: boolean; color?: string };
 export type Note = {
-  id: string; document_id: string; mark: "highlight" | "underline" | "ink" | "redact" | null; ink?: InkStroke[]; handwriting?: InkStroke[]; handwriting_text?: string; handwriting_lang?: string;
+  id: string; document_id: string; mark: "highlight" | "underline" | "ink" | "redact" | "textbox" | null; style?: TextStyle; ink?: InkStroke[]; handwriting?: InkStroke[]; handwriting_text?: string; handwriting_lang?: string;
   handwriting_error?: string; document_name?: string;
   sticky?: { x: number; y: number; open: boolean } | null; color: string | null; page: number | null;
   rects: number[][]; segment_id: string | null; start_offset: number | null; end_offset: number | null;
@@ -35,6 +38,9 @@ export type Review = {
 };
 export type Profile = { id: string; name: string; name_ar: string; persona: string; focus: string[]; builtin: boolean };
 
+/** An error from GrepLens with a problem number; notice = a known situation to explain, not a fault. */
+export type AppError = Error & { code?: string; title?: string; notice?: boolean };
+
 async function call<T>(method: string, url: string, body?: unknown): Promise<T> {
   const init: RequestInit = { method, headers: {} };
   if (body instanceof FormData) init.body = body;
@@ -50,9 +56,13 @@ async function call<T>(method: string, url: string, body?: unknown): Promise<T> 
     throw new Error("GrepLens's background service stopped unexpectedly and is restarting. Wait a few seconds and try again.");
   }
   if (!res.ok) {
-    let detail = res.statusText;
+    let detail: unknown = res.statusText;
     try { detail = (await res.json()).detail ?? detail; } catch { /* not JSON */ }
-    throw new Error(detail);
+    if (detail && typeof detail === "object" && "message" in detail) {
+      const d = detail as { code?: string; title?: string; message: string; notice?: boolean };
+      throw Object.assign(new Error(d.message), { code: d.code, title: d.title, notice: !!d.notice }) as AppError;
+    }
+    throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
   }
   return res.json() as Promise<T>;
 }

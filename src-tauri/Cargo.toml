@@ -1,6 +1,6 @@
 [package]
 name = "greplens"
-version = "0.3.0"
+version = "0.3.1"
 description = "GrepLens: offline document review with local AI"
 authors = ["A.T.Grep"]
 license = "AGPL-3.0-only"
@@ -12,6 +12,11 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-shell = "2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# read which device (pen, eraser, touch, mouse) moved, which the web engine does not report on Linux
+gtk = "0.18"
+webkit2gtk = "2.0"
 
 [profile.release]
 strip = true

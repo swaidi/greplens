@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import type { InkStroke } from "../api";
+import { pointerKind } from "../gestures";
 import { useI18n } from "../i18n";
 
 /** Handwritten notes: strokes stored with x from 0 to 1 and y in the same units; Windows reads them as text for search. */
@@ -36,8 +37,8 @@ export function HandwritingPad({ initial, initialLang, onSave, onCancel }: { ini
     <div className="col" style={{ gap: 6 }} onClick={(e) => e.stopPropagation()}>
       <div ref={box} className="hw-paper hw-pad"
         onPointerDown={(e) => {
-          if (e.pointerType === "pen") sawPen.current = true;
-          if (e.pointerType === "touch" && sawPen.current) return; // ignore the palm while writing with a pen
+          if (pointerKind(e) === "pen") sawPen.current = true;
+          if (pointerKind(e) === "touch" && sawPen.current) return; // ignore the palm while writing with a pen
           e.currentTarget.setPointerCapture(e.pointerId);
           setCurrent({ color, width: 2.5, points: [point(e)] });
         }}

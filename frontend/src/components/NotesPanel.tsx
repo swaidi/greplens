@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, normalize, Note } from "../api";
 import { Key, useI18n } from "../i18n";
+import AiAssist from "./AiAssist";
 import { IconClose, IconTrash } from "../icons";
 import { notesApi } from "../undo";
 import { colorOf } from "./PdfView";
@@ -153,6 +154,10 @@ export function NoteCard({ note: n, number, active, onActive, onJump, reload, on
             <HandwritingText note={n} status={hw} error={hwError} onSave={(text) => patch({ handwriting_text: text })} onRead={readAgain} />
           </>) : null}
       <TagEditor tags={n.tags ?? []} onSave={(tags) => patch({ tags })} />
+      {n.page && !["textbox", "redact", "ink"].includes(n.mark ?? "") && ((n.body ?? "").trim() || n.handwriting?.length) ? (
+        <button className="btn small" style={{ alignSelf: "flex-start" }} title={t("tbFromNoteHint")}
+          onClick={(e) => { e.stopPropagation(); window.dispatchEvent(new CustomEvent("gl-textbox", { detail: n })); }}>{t("tbFromNote")}</button>
+      ) : null}
       <div className="row wrap muted small" style={{ justifyContent: "space-between" }}>
         <span dir="auto">{n.location}</span>
         <span>{n.author} · {new Date(n.created * 1000).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</span>
@@ -200,6 +205,7 @@ function HandwritingText({ note, status, error, onSave, onRead }: { note: Note; 
         <input className="input" dir="auto" style={{ minHeight: 32, padding: "4px 8px" }} value={value} placeholder={busy ? t("hwReading") : "—"}
           title={t("readsAsHint")} onChange={(e) => setValue(e.target.value)}
           onBlur={() => value !== (note.handwriting_text ?? "") && onSave(value)} /></label>
+      {value.trim() && <AiAssist text={value} documentId={note.document_id} onApply={(text) => { setValue(text); onSave(text); }} />}
       <div className="row wrap small" style={{ gap: 6 }}>
         <button className="btn small" disabled={busy} onClick={async () => { setBusy(true); await onRead(note.handwriting_lang || "en"); setBusy(false); }}>
           {t("readAgain")}</button>
@@ -216,9 +222,12 @@ function NoteBody({ note, onSave }: { note: Note; onSave: (body: string) => void
   const [value, setValue] = useState(note.body ?? "");
   useEffect(() => setValue(note.body ?? ""), [note.body]);
   return (
-    <textarea className="input" dir="auto" rows={Math.min(8, Math.max(2, value.split("\n").length))} value={value}
-      placeholder={t("notePlaceholder")} onChange={(e) => setValue(e.target.value)}
-      onBlur={() => value !== (note.body ?? "") && onSave(value)} />
+    <div className="col" style={{ gap: 4 }}>
+      <textarea className="input" dir="auto" rows={Math.min(8, Math.max(2, value.split("\n").length))} value={value}
+        placeholder={t("notePlaceholder")} onChange={(e) => setValue(e.target.value)}
+        onBlur={() => value !== (note.body ?? "") && onSave(value)} />
+      <AiAssist text={value} documentId={note.document_id} onApply={(text) => { setValue(text); onSave(text); }} />
+    </div>
   );
 }
 

@@ -8,6 +8,7 @@ import zipfile
 from pathlib import Path
 
 os.environ["GREPLENS_FAKE_AI"] = "1"
+os.environ["GREPLENS_TEST"] = "1"
 os.environ["GREPLENS_DATA"] = tempfile.mkdtemp(prefix="greplens-test-")
 
 import docx  # noqa: E402
@@ -862,3 +863,69 @@ def test_skill_file_install_and_use(client, workspace):
     r = client.post("/api/skills/install", json={"draft_id": d2["draft_id"], "approve_warning": True})
     assert r.status_code == 403
     client.delete(f"/api/profiles/{skill['id']}")
+
+
+def test_protected_pdf_is_a_notice(client, workspace, tmp_path):
+    # a copy-protected PDF (publisher DRM): an encryption handler other than the standard one
+    path = tmp_path / "guide.pdf"
+    path.write_bytes(b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\n"
+                     b"3 0 obj<</Filter/FOPN_foweb/V 2/Length 128>>endobj\n"
+                     b"trailer<</Root 1 0 R/Encrypt 3 0 R/ID[<01><01>]>>\n%%EOF")
+    with open(path, "rb") as fh:
+        r = client.post(f"/api/workspaces/{workspace['id']}/documents", files={"file": ("guide.pdf", fh)})
+    assert r.status_code == 422
+    detail = r.json()["detail"]
+    assert detail["notice"] and detail["code"] == "GL-PDF-02" and "Adobe Reader" in detail["message"]
+    # a password-protected PDF
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "secret")
+    locked = tmp_path / "locked.pdf"
+    doc.save(locked, encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="pw", owner_pw="pw")
+    with open(locked, "rb") as fh:
+        r = client.post(f"/api/workspaces/{workspace['id']}/documents", files={"file": ("locked.pdf", fh)})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "GL-PDF-01"
+    names = [d["filename"] for d in client.get(f"/api/workspaces/{workspace['id']}").json()["documents"]]
+    assert "guide.pdf" not in names and "locked.pdf" not in names
+    # the report window suggests the last problem
+    draft = client.get("/api/report/draft").json()
+    assert draft["code"] == "GL-PDF-01" and draft["to"]
+
+
+def test_problem_report(client):
+    r = client.post("/api/report", json={"sender": "not-an-email", "subject": "x", "body": "y"})
+    assert r.status_code == 400
+    r = client.post("/api/report", json={"sender": "me@example.com", "subject": "GL-PDF-02 · Copy-protected PDF · guide",
+                                         "body": "It shows an error when I add it."}).json()
+    assert r["name"].endswith(".zip") and "Reply to: me@example.com" in r["body"] and not r["email_opened"]
+    with zipfile.ZipFile(r["path"]) as zf:
+        text = zf.read("what-happened.txt").decode()
+        assert "Subject: GL-PDF-02" in text and "It shows an error" in text and "system-info.txt" in zf.namelist()
+
+
+def test_note_ai_suggestions(client, pdf_doc):
+    r = client.post("/api/notes/ai", json={"text": "check teh retention of 10% in clause 14.3", "action": "correct",
+                                           "document_id": pdf_doc["id"]}).json()
+    assert r["text"].startswith("Check") and "the retention" in r["text"] and not r["warning"]
+    r = client.post("/api/notes/ai", json={"text": "Confirm the advance payment.", "action": "translate"}).json()
+    assert r["text"].startswith("[Arabic]")
+    assert client.post("/api/notes/ai", json={"text": "  ", "action": "correct"}).status_code == 400
+    assert client.post("/api/notes/ai", json={"text": "x", "action": "poem"}).status_code == 400
+
+
+def test_text_box_notes(client, pdf_doc):
+    style = {"fs": 14 / 595, "font": "serif", "bold": True, "strike": True, "color": "#D92D20"}
+    n = client.post("/api/notes", json={"document_id": pdf_doc["id"], "page": 1, "mark": "textbox",
+                                        "rects": [[0.2, 0.3, 0.4, 0.05]], "body": "Confirm the retention amount", "style": style}).json()
+    assert n["style"]["font"] == "serif"
+    moved = client.patch(f"/api/notes/{n['id']}", json={"rects": [[0.5, 0.6, 0.3, 0.05]], "style": {**style, "italic": True}}).json()
+    assert moved["rects"] == [[0.5, 0.6, 0.3, 0.05]] and moved["style"]["italic"]
+    assert client.patch(f"/api/notes/{n['id']}", json={"page": 2}).status_code == 400   # stays on its own page
+    data = client.get(f"/api/documents/{pdf_doc['id']}/annotated.pdf").content
+    with pymupdf.open(stream=data, filetype="pdf") as pdf:
+        assert "the retention amount" in " ".join(pdf[0].get_text().split())
+    # a plain note turned into a text box keeps its id and loses its sticky
+    plain = client.post("/api/notes", json={"document_id": pdf_doc["id"], "page": 1, "body": "Ask about the bond",
+                                            "sticky": {"x": 0.9, "y": 0.2, "open": True}}).json()
+    turned = client.patch(f"/api/notes/{plain['id']}", json={"mark": "textbox", "rects": [[0.1, 0.2, 0.35, 0.05]],
+                                                             "sticky": None, "style": style}).json()
+    assert turned["mark"] == "textbox" and turned["sticky"] is None

@@ -7,11 +7,31 @@ export type PointerKind = "pen" | "touch" | "mouse";
  * What touched the screen. Some systems (Linux in particular) report a pen as a mouse;
  * a real mouse press has pressure 0.5 and no tilt, a pen usually has other values.
  */
+// Linux: the GrepLens window reports which device moved (pen, eraser, touch, mouse), because the web engine there
+// reports a pen as a mouse. Elsewhere this stays null and the browser's own report is used.
+let nativeInput: string | null = null;
+(window as unknown as { __glInput?: (k: string) => void }).__glInput = (k: string) => {
+  nativeInput = k;
+  window.dispatchEvent(new CustomEvent("gl-input", { detail: k }));
+};
+let penSeen = false;
+/** True once a pen has been used in this session: from then on the mouse no longer draws with the Pen tool. */
+export const penWasSeen = () => penSeen;
+/** The device the system last reported (Linux), or null. */
+export const nativeInputKind = () => nativeInput;
+/** True while the pen's eraser end is in use (Linux reports it as a separate device). */
+export const nativeEraser = () => nativeInput === "eraser";
+
 export function pointerKind(e: { pointerType: string; pressure: number; tiltX?: number; tiltY?: number }): PointerKind {
-  if (e.pointerType === "pen") return "pen";
+  if (e.pointerType === "pen" || (e.pointerType === "mouse" && (nativeInput === "pen" || nativeInput === "eraser"))) {
+    penSeen = true;
+    return "pen";
+  }
   if (e.pointerType === "touch") return "touch";
-  if (e.pressure > 0 && Math.abs(e.pressure - 0.5) > 0.001) return "pen";
-  if (e.tiltX || e.tiltY) return "pen";
+  if ((e.pressure > 0 && Math.abs(e.pressure - 0.5) > 0.001) || e.tiltX || e.tiltY) {
+    penSeen = true;
+    return "pen";
+  }
   return "mouse";
 }
 
