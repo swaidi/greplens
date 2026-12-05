@@ -270,7 +270,7 @@ function ReviewTab({ doc, workspace, cats, setCats, onJump, reloadNotes }: TabPr
             {presets.length > 0 && (
               <select className="input" aria-label={t("checklistPresets")} value="" onChange={(e) => {
                 const p = presets.find((x) => x.id === e.target.value);
-                if (p) { setChecklist(p.items.join("\n")); if (p.categories?.length) setCats(p.categories.slice(0, 2)); }
+                if (p) { setChecklist(p.items.join("\n")); if (p.categories?.length) setCats(p.categories.slice(0, 3)); }
               }}>
                 <option value="">{t("checklistPresets")}</option>
                 {presets.map((p) => <option key={p.id} value={p.id}>{lang === "ar" ? p.name_ar : p.name} ({p.items.length})</option>)}

@@ -79,7 +79,8 @@ def build_instructions(config: dict) -> str:
         body = f"Perform this TASK on the section and report each result as a finding:\n{config.get('instruction', '')}"
     else:
         focus = [f for p in chosen for f in p["focus"]]
-        body = "Look for issues in these FOCUS AREAS:\n" + "\n".join(f"- {f}" for f in dict.fromkeys(focus))
+        body = ("Look for issues in these FOCUS AREAS:\n" + "\n".join(f"- {f}" for f in dict.fromkeys(focus))) if focus \
+            else "Look for the issues that the SKILLS below ask you to check."
     names = " + ".join(p["name"] for p in chosen)
     return (f"You review one section of a document as {personas}.\n{body}\n\n"
             "Rules: report only real issues in THIS section's text. For every finding copy the affected words "
@@ -140,7 +141,8 @@ def prepare(state: ReviewState) -> ReviewState:
 
 
 def _system(state: ReviewState, task_text: str) -> str:
-    extra = instructions.for_prompt(state.get("workspace_id"), task_text)
+    chosen = [p["id"] for p in profiles.get_many((state.get("config") or {}).get("categories") or [])]
+    extra = instructions.for_prompt(state.get("workspace_id"), task_text, chosen)
     return state["instructions"] + (f"\n\n{extra}" if extra else "")
 
 

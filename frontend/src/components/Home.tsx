@@ -65,7 +65,7 @@ export function CategoryPicker({ value, onChange }: { value: string[]; onChange:
   useEffect(() => { api.get<Profile[]>("/api/profiles").then(setProfiles); }, []);
   const toggle = (id: string) => {
     if (value.includes(id)) onChange(value.filter((x) => x !== id));
-    else onChange(value.length < 2 ? [...value, id] : [value[1], id]);
+    else onChange(value.length < 3 ? [...value, id] : [...value.slice(1), id]);
   };
   return (
     <div className="row wrap">

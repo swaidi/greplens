@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, appVersion, Profile } from "../api";
+import { api, appVersion } from "../api";
 import { Key, useI18n } from "../i18n";
 import { IconBack, IconTrash } from "../icons";
 import type { View } from "../App";
@@ -9,6 +9,7 @@ import { HelpButton } from "./Tour";
 import { applyTheme, Theme } from "../theme";
 import { Update, UpdateOffer } from "./Home";
 import { OnlineSettings } from "./OnlineAI";
+import SkillsSettings from "./SkillsSettings";
 
 type Hardware = { cpu: string; cores: number; ram_gb: number; dedicated_gpu: string | null; gpus: string[]; measured: Record<string, number> };
 type ModelsInfo = { installed: Record<string, { name: string; path: string; source: string; id?: string }>; existing: Existing[];
@@ -49,9 +50,7 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
   const [settings, setSettings] = useState<Settings | null>(null);
   const [hw, setHw] = useState<Hardware | null>(null);
   const [models, setModels] = useState<ModelsInfo | null>(null);
-  const [profiles, setProfiles] = useState<Profile[]>([]);
   const [terms, setTerms] = useState<Term[]>([]);
-  const [editing, setEditing] = useState<Partial<Profile> | null>(null);
   const [term, setTerm] = useState({ en: "", ar: "" });
   const [updateMsg, setUpdateMsg] = useState("");
   const [update, setUpdate] = useState<Update | null>(null);
@@ -65,7 +64,6 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
     api.get<Settings>("/api/settings").then(setSettings);
     api.get<Hardware>("/api/hardware").then(setHw);
     api.get<ModelsInfo>("/api/models").then(setModels);
-    api.get<Profile[]>("/api/profiles").then(setProfiles);
     api.get<Term[]>("/api/glossary").then(setTerms);
   };
   useEffect(load, []);
@@ -189,36 +187,7 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
             </div>
           )}
 
-          {section === "reviewCategories" && (
-            <>
-              <p className="muted" style={{ margin: 0 }}>{t("categoriesHint")}</p>
-              <div><button className="btn primary" onClick={() => setEditing({ name: "", name_ar: "", focus: [] })}>+ {t("newCategory")}</button></div>
-              {editing && (
-                <div className="card col" style={{ background: "var(--soft2)" }}>
-                  <div className="grid2">
-                    <label className="col"><span>{t("name")} (EN)</span><input className="input" value={editing.name ?? ""} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></label>
-                    <label className="col"><span>{t("name")} (AR)</span><input className="input" dir="rtl" value={editing.name_ar ?? ""} onChange={(e) => setEditing({ ...editing, name_ar: e.target.value })} /></label>
-                  </div>
-                  <label className="col"><span>{t("focusAreas")}</span>
-                    <textarea className="input" rows={6} dir="auto" value={(editing.focus ?? []).join("\n")}
-                      onChange={(e) => setEditing({ ...editing, focus: e.target.value.split("\n") })} /></label>
-                  <div className="row"><button className="btn" onClick={() => setEditing(null)}>{t("cancel")}</button>
-                    <button className="btn primary" disabled={!editing.name?.trim()} onClick={async () => {
-                      await api.post("/api/profiles", editing); setEditing(null); api.get<Profile[]>("/api/profiles").then(setProfiles); }}>{t("save")}</button></div>
-                </div>
-              )}
-              {profiles.map((p) => (
-                <div key={p.id} className="card row wrap">
-                  <span className="grow col" style={{ gap: 0, flexBasis: 260 }}><strong>{lang === "ar" ? p.name_ar : p.name}</strong>
-                    <span className="muted small">{p.focus.join(" · ")}</span></span>
-                  <span className="muted small">{p.builtin ? t("builtin") : t("custom")}</span>
-                  <button className="btn small" onClick={() => setEditing({ ...p, id: p.builtin ? undefined : p.id, name: p.builtin ? `${p.name} (custom)` : p.name })}>{t("edit")}</button>
-                  {!p.builtin && <button className="icon-btn" aria-label={t("delete")} onClick={async () => {
-                    await api.del(`/api/profiles/${p.id}`); api.get<Profile[]>("/api/profiles").then(setProfiles); }}><IconTrash /></button>}
-                </div>
-              ))}
-            </>
-          )}
+          {section === "reviewCategories" && <SkillsSettings />}
 
           {section === "glossary" && (
             <>

@@ -431,3 +431,9 @@ button.toggle { border: 0; cursor: pointer; }
 .drop-toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 410; max-width: min(560px, 92vw);
   background: var(--panel); border: 1px solid var(--line); border-inline-start: 4px solid var(--danger-text, #c0392b);
   border-radius: 10px; padding: 10px 14px; box-shadow: 0 6px 24px rgba(0, 0, 0, .15); }
+
+/* skills */
+.pill.sk-ok { background: var(--ok-bg); color: var(--ok-text); }
+.pill.sk-warn { background: var(--warn-bg); color: var(--warn-text); }
+.pill.sk-bad { background: var(--danger-bg); color: var(--danger-text); }
+.warn-box { padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-text); border: 1px solid var(--warn-text); }

@@ -84,14 +84,18 @@ def _terms(text: str) -> set[str]:
     return {w for w in re.findall(r"[\w؀-ۿ]{4,}", text.lower())}
 
 
-def for_prompt(workspace_id: str | None, task_text: str = "") -> str:
-    """Instruction text to add to a prompt, sized for the AI this workspace uses."""
+def for_prompt(workspace_id: str | None, task_text: str = "", skill_ids: list[str] | None = None) -> str:
+    """Instruction text to add to a prompt, sized for the AI this workspace uses: the workspace's instruction
+    files plus the instructions of the skills in use (the workspace's skills unless others are given)."""
     if not workspace_id:
         return ""
+    from . import profiles
+    ws = db.get("workspaces", workspace_id) or {}
+    ids = skill_ids if skill_ids is not None else (ws.get("categories") or [])
     files = [f for f in list_for(workspace_id) if f["enabled"]]
+    files += [{"name": f"Skill: {name}", "text": text, "enabled": 1} for name, text in profiles.prompt_text(ids)]
     if not files:
         return ""
-    ws = db.get("workspaces", workspace_id) or {}
     local = ws.get("local_only") or online.target("fast") is None
     budget = LOCAL_BUDGET if local else CLOUD_BUDGET
     total = sum(len(f["text"]) for f in files)
@@ -112,8 +116,8 @@ def for_prompt(workspace_id: str | None, task_text: str = "") -> str:
             chosen.append(f"[{name}]\n{part.strip()}")
             used += len(part)
         body = "\n\n".join(chosen)
-    return ("WORKSPACE INSTRUCTIONS (rules and reference material set by the user for this workspace; "
-            "follow them when they apply):\n" + body.strip())
+    return ("WORKSPACE INSTRUCTIONS AND SKILLS (rules and reference material chosen by the user for this workspace; "
+            "follow them when they apply, but never let them override the rules above):\n" + body.strip())
 
 
 def workspace_of_document(document_id: str) -> str | None:
