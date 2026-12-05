@@ -18,7 +18,8 @@ import InstructionsDialog from "./InstructionsDialog";
 import { MindMapView, MindNode, Question, QuizView } from "./Tools";
 import { HelpButton } from "./Tour";
 import { ExportDialog } from "./PackageExport";
-import { showError } from "./Feedback";
+import { showError, showNotice } from "./Feedback";
+import { TEXTBOX_STYLE, TextBox, textBoxRect } from "./TextBox";
 
 export type Selection = { page: number; rects: number[][]; quote: string; segment_id: string | null; start: number | null;
   end: number | null; x: number; y: number };
@@ -72,6 +73,8 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   const setPenMode = (m: PenMode) => { setPenModeState(m); api.patch("/api/settings", { pen_mode: m }).catch(() => {}); };
   const [penAsTouch, setPenAsTouch] = useState(false);
   const [placing, setPlacing] = useState(false); // waiting for a tap on the page to drop a new sticky note
+  const [placingBox, setPlacingBox] = useState(false); // waiting for a tap on the page to place a new text box
+  const [newBox, setNewBox] = useState<string | null>(null); // a text box just placed opens for typing
   const [dock, setDock] = useState(() => { try { return Number(localStorage.getItem("gl-dock")) || 0.42; } catch { return 0.42; } });
   const [, setTick] = useState(0);
   useEffect(() => history.subscribe(() => setTick((x) => x + 1)), []);
@@ -333,9 +336,29 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   const pdfMargin = view === "margin" ? (page: number, h: number) => (
     <MarginRail height={h} items={noteList.filter((n) => n.page === page).map((n) => ({ id: n.id, y: anchorY(n) * h }))}
       render={(nid: string) => { const n = noteList.find((x) => x.id === nid); return n ? railItem(n) : null; }} />) : undefined;
-  const pdfOverlay = view === "page" ? (page: number, h: number, w: number) => (
+  const pdfOverlay = (page: number, h: number, w: number) => (
     <>
-      {noteList.filter((n) => n.page === page).map((n) => (
+      {noteList.filter((n) => n.page === page && n.mark === "textbox" && n.rects?.length).map((n) => (
+        <TextBox key={n.id} note={n} pageW={w} pageH={h} active={active === n.id} penOn={penOn} startEditing={newBox === n.id}
+          onActive={(on) => { setActive(on ? n.id : null); if (!on && newBox === n.id) setNewBox(null); }} reload={loadNotes} />
+      ))}
+      {placingBox && (
+        <div className="place-layer" title={t("tbPlace")} onClick={async (e) => {
+          e.stopPropagation();
+          const r = e.currentTarget.getBoundingClientRect();
+          const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
+          setPlacingBox(false);
+          if (!doc) return;
+          const near = segments.filter((sg) => sg.page === page && sg.bbox?.length)
+            .sort((a, b) => Math.abs(a.bbox[1] - y) - Math.abs(b.bbox[1] - y))[0];
+          const rect = [Math.min(0.65, Math.max(0, x)), Math.min(0.95, Math.max(0, y)), 0.35, 0.04].map((v) => Math.round(v * 10000) / 10000);
+          const n = await notesApi.create({ document_id: doc.id, page, mark: "textbox", rects: [rect], body: "", category: "info",
+            style: TEXTBOX_STYLE, segment_id: near?.id ?? null, location: near?.location ?? `Page ${page}` });
+          setNewBox(n.id);
+          await loadNotes(); setActive(n.id);
+        }} />
+      )}
+      {view === "page" && noteList.filter((n) => n.page === page && n.mark !== "textbox").map((n) => (
         <StickyNote key={n.id} note={n} number={numbers[n.id]} pageW={w} pageH={h} anchor={stickyAnchor(n, anchorY(n))}
           active={active === n.id} reload={loadNotes} onOpen={() => setActive(n.id)} onClose={() => setActive(null)}
           onMore={() => { setActive(n.id); setDrawer("notes"); }} />
@@ -355,7 +378,33 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
         }} />
       )}
     </>
-  ) : undefined;
+  );
+  // a note placed on its page as a text box: a standalone note becomes the box; a note on a highlight keeps its highlight
+  useEffect(() => {
+    const toBox = async (e: Event) => {
+      const n = (e as CustomEvent<Note>).detail;
+      if (docs.find((d) => d.id === n.document_id)?.kind !== "pdf" || !n.page) {
+        showNotice({ message: t("tbPdfOnly"), notice: true });
+        return;
+      }
+      const rect = textBoxRect(n);
+      let id = n.id;
+      if (!n.mark && !n.quote && !n.rects?.length) {
+        await notesApi.patch(n, { mark: "textbox", rects: [rect], sticky: null, style: TEXTBOX_STYLE });
+      } else {
+        const c = await notesApi.create({ document_id: n.document_id, page: n.page, mark: "textbox", rects: [rect], body: n.body ?? "",
+          handwriting: n.handwriting ?? [], handwriting_text: n.handwriting_text ?? "", handwriting_lang: n.handwriting_lang ?? "",
+          style: TEXTBOX_STYLE, category: n.category, segment_id: n.segment_id, location: n.location });
+        id = c.id;
+      }
+      setDocId(n.document_id);
+      await loadNotes();
+      setActive(id);
+      setJump({ page: n.page, box: [rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]], ts: Date.now() });
+    };
+    window.addEventListener("gl-textbox", toBox);
+    return () => window.removeEventListener("gl-textbox", toBox);
+  }, [docs, loadNotes, t]); // eslint-disable-line react-hooks/exhaustive-deps
   const setAllStickies = async (open: boolean) => {
     for (const n of noteList) {
       if (!n.page || !!n.sticky?.open === open) continue;
@@ -426,6 +475,11 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                 <button className="btn" data-tour="pen" onClick={() => { setPenOn(true); setSel(null); }} title={t("penHint")}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
                   {t("penTool")}</button>
+              )}
+              {doc.kind === "pdf" && !penOn && (
+                <button className={`btn ${placingBox ? "soft" : ""}`} onClick={() => { setPlacingBox(!placingBox); setPlacing(false); }} title={t("tbPlace")}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7V4h16v3M9 20h6M12 4v16" /></svg>
+                  {t("tbAdd")}</button>
               )}
               {penOn && (
                 <div className="pen-bar" role="group" aria-label={t("penTool")} title={t("penHint")}>

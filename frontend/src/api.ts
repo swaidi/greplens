@@ -11,8 +11,11 @@ export type Segment = {
   paragraph: number; location: string; text: string; bbox: number[];
 };
 export type InkStroke = { color: string; width: number; points: number[][] };
+/** A text box's look: fs = font size as a fraction of the page width (so it scales with zoom). */
+export type TextStyle = { fs?: number; font?: "sans" | "serif" | "mono"; bold?: boolean; italic?: boolean; underline?: boolean;
+  strike?: boolean; color?: string };
 export type Note = {
-  id: string; document_id: string; mark: "highlight" | "underline" | "ink" | "redact" | null; ink?: InkStroke[]; handwriting?: InkStroke[]; handwriting_text?: string; handwriting_lang?: string;
+  id: string; document_id: string; mark: "highlight" | "underline" | "ink" | "redact" | "textbox" | null; style?: TextStyle; ink?: InkStroke[]; handwriting?: InkStroke[]; handwriting_text?: string; handwriting_lang?: string;
   handwriting_error?: string; document_name?: string;
   sticky?: { x: number; y: number; open: boolean } | null; color: string | null; page: number | null;
   rects: number[][]; segment_id: string | null; start_offset: number | null; end_offset: number | null;

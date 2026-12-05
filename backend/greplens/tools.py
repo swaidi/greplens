@@ -490,6 +490,35 @@ def _rgb(hex_color: str) -> tuple:
     return tuple(int(hex_color[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
+FONT_CSS = {"sans": "sans-serif", "serif": "serif", "mono": "monospace"}
+
+
+def _textbox(page, n: dict) -> None:
+    """A text box note, drawn on the page where it was placed (typed text, or handwriting as ink)."""
+    import html as _html
+    w, h = page.rect.width, page.rect.height
+    rx, ry, rw, rh = (n.get("rects") or [[0.1, 0.1, 0.3, 0.05]])[0]
+    style = n.get("style") if isinstance(n.get("style"), dict) else {}
+    text = (n.get("body") or "").strip()
+    strokes = n.get("handwriting") or []
+    if text:
+        size = float(style.get("fs") or 12 / 595) * w
+        deco = " ".join(x for x in ("underline" if style.get("underline") else "", "line-through" if style.get("strike") else "") if x)
+        css = (f"font-family:{FONT_CSS.get(style.get('font') or 'sans', 'sans-serif')};font-size:{size:.1f}px;line-height:1.3;"
+               f"color:{style.get('color') or '#1D4F91'};font-weight:{'bold' if style.get('bold') else 'normal'};"
+               f"font-style:{'italic' if style.get('italic') else 'normal'};text-decoration:{deco or 'none'};margin:0")
+        body = _html.escape(text).replace("\n", "<br>")
+        rect = pymupdf.Rect(rx * w, ry * h, min(w, (rx + rw) * w), h)  # the text may run below the box, as on screen
+        page.insert_htmlbox(rect, f'<p dir="auto" style="{css}">{body}</p>', scale_low=0.5)
+    elif strokes:
+        box_w = rw * w
+        ink = page.add_ink_annot([[(rx * w + p[0] * box_w, ry * h + p[1] * box_w) for p in s["points"]] for s in strokes])
+        ink.set_colors(stroke=_rgb(strokes[0].get("color")))
+        ink.set_border(width=max(0.8, strokes[0].get("width", 2.5) * box_w / 600 * 1.6))
+        ink.set_info(content=n.get("handwriting_text") or "Handwritten note", title=n.get("author") or "GrepLens")
+        ink.update()
+
+
 def annotated_pdf(document_id: str, include_findings: bool = True) -> tuple[bytes, str]:
     """The PDF with highlights, underlines, notes, ink and handwriting saved as standard PDF annotations."""
     doc_row = db.get("documents", document_id)
@@ -504,6 +533,9 @@ def annotated_pdf(document_id: str, include_findings: bool = True) -> tuple[byte
                 continue
             page = pdf[n["page"] - 1]
             w, h = page.rect.width, page.rect.height
+            if n["mark"] == "textbox":
+                _textbox(page, n)
+                continue
             label = " · ".join(x for x in [(n["category"] or "").capitalize(), (n["status"] or "").capitalize()] if x)
             content = "\n".join(x for x in [label, n["body"] or "", n["location"] or ""] if x)
             rects = [pymupdf.Rect(r[0] * w, r[1] * h, (r[0] + r[2]) * w, (r[1] + r[3]) * h) for r in (n["rects"] or [])]

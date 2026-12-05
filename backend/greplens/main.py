@@ -106,7 +106,7 @@ def get_settings():
 @app.patch("/api/settings")
 def patch_settings(body: dict):
     allowed = {"language", "engine", "threads", "update_check", "author", "setup_complete", "models_dir", "theme", "view", "pen_mode",
-               "tour_seen", "pen_as_touch", "pen_log"}
+               "tour_seen", "pen_as_touch", "pen_log", "pen_calibration"}
     values = {k: v for k, v in body.items() if k in allowed}
     if isinstance(values.get("models_dir"), str) and values["models_dir"].strip():
         values["models_dir"] = models.resolve_path(values["models_dir"].strip())
@@ -338,6 +338,7 @@ class NoteBody(BaseModel):
     handwriting_text: str = ""       # the handwriting read as text by Windows (searchable, editable)
     handwriting_lang: str = ""       # en | ar: the language the handwriting is read in
     sticky: dict | None = None       # sticky note on the page: {"x", "y" (page fractions), "open": bool}
+    style: dict = {}                 # text box (mark "textbox"): {"size", "font", "bold", "italic", "underline", "strike", "color"}
     ink: list = []                   # freehand strokes: [{"color", "width", "points": [[x, y], ...]}] (page-relative 0..1)
 
 
@@ -378,7 +379,9 @@ def _read_handwriting(strokes: list, lang: str) -> tuple[str, str]:
 def update_note(note_id: str, body: dict):
     note = _must("notes", note_id)
     allowed = {"body", "category", "status", "tags", "color", "mark", "ink", "handwriting", "handwriting_text", "handwriting_lang",
-               "sticky"}
+               "sticky", "style", "rects", "page"}
+    if "page" in body and body["page"] != note["page"]:
+        raise HTTPException(400, "A text box stays on its own page.")
     values = {k: v for k, v in body.items() if k in allowed}
     error = ""
     if "handwriting" in values and "handwriting_text" not in values:  # new or changed handwriting: read it again
@@ -387,6 +390,24 @@ def update_note(note_id: str, body: dict):
         values["handwriting_text"], error = _read_handwriting(values["handwriting"], lang)
     db.update("notes", note_id, values | {"updated": db.now()})
     return db.get("notes", note_id) | ({"handwriting_error": error} if error else {})
+
+
+@app.post("/api/notes/ai")
+def note_ai(body: dict):
+    """Correct, rewrite, shorten or translate a note's text. Returns a suggestion; nothing is saved."""
+    from . import note_ai as nai
+    text = str(body.get("text") or "")
+    workspace_id = body.get("workspace_id")
+    if not workspace_id and body.get("document_id"):
+        workspace_id = (db.get("documents", body["document_id"]) or {}).get("workspace_id")
+    try:
+        return nai.run(text, str(body.get("action") or "correct"), workspace_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - the AI service: say what went wrong in plain words
+        problems.record("GL-AI-01", str(exc))
+        raise HTTPException(503, {"code": "GL-AI-01", "title": problems.CATALOG["GL-AI-01"],
+                                  "message": f"The AI could not answer: {exc}", "notice": False}) from exc
 
 
 @app.post("/api/notes/restore")

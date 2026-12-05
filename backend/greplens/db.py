@@ -40,7 +40,7 @@ CREATE TABLE IF NOT EXISTS glossary (
   id TEXT PRIMARY KEY, en TEXT NOT NULL, ar TEXT NOT NULL);
 """
 
-JSON_FIELDS = {"categories", "rects", "tags", "config", "meta", "bbox", "ink", "handwriting", "sticky"}
+JSON_FIELDS = {"categories", "rects", "tags", "config", "meta", "bbox", "ink", "handwriting", "sticky", "style"}
 
 
 def new_id() -> str:
@@ -65,7 +65,8 @@ def connect():
 
 MIGRATIONS = [("notes", "ink", "TEXT DEFAULT '[]'"), ("notes", "handwriting", "TEXT DEFAULT '[]'"),
               ("notes", "handwriting_text", "TEXT DEFAULT ''"), ("notes", "handwriting_lang", "TEXT DEFAULT ''"),
-              ("notes", "sticky", "TEXT DEFAULT 'null'"), ("workspaces", "local_only", "INTEGER DEFAULT 0")]
+              ("notes", "sticky", "TEXT DEFAULT 'null'"), ("workspaces", "local_only", "INTEGER DEFAULT 0"),
+              ("notes", "style", "TEXT DEFAULT '{}'")]  # text boxes (0.3.1)
 
 
 def init() -> None:

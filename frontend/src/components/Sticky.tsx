@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, Note } from "../api";
 import { Key, useI18n } from "../i18n";
+import AiAssist from "./AiAssist";
 import { notesApi } from "../undo";
 import { HandwritingView } from "./Handwriting";
 import { colorOf } from "./PdfView";
@@ -76,6 +77,8 @@ export function StickyNote({ note: n, number, pageW, pageH, anchor, active, onOp
       <textarea dir="auto" value={body} placeholder={t("notePlaceholder")} autoFocus={active && !n.body} rows={Math.min(8, Math.max(3, body.split("\n").length))}
         onFocus={onOpen} onChange={(e) => setBody(e.target.value)}
         onBlur={() => { if (body !== (n.body ?? "")) notesApi.patch(n, { body }).then(reload); }} />
+      {active && body.trim() && <AiAssist compact text={body} documentId={n.document_id}
+        onApply={(text) => { setBody(text); notesApi.patch(n, { body: text }).then(reload); }} />}
       {n.handwriting?.length ? <HandwritingView strokes={n.handwriting} /> : null}
     </div>
   );

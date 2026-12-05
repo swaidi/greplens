@@ -900,3 +900,32 @@ def test_problem_report(client):
     with zipfile.ZipFile(r["path"]) as zf:
         text = zf.read("what-happened.txt").decode()
         assert "Subject: GL-PDF-02" in text and "It shows an error" in text and "system-info.txt" in zf.namelist()
+
+
+def test_note_ai_suggestions(client, pdf_doc):
+    r = client.post("/api/notes/ai", json={"text": "check teh retention of 10% in clause 14.3", "action": "correct",
+                                           "document_id": pdf_doc["id"]}).json()
+    assert r["text"].startswith("Check") and "the retention" in r["text"] and not r["warning"]
+    r = client.post("/api/notes/ai", json={"text": "Confirm the advance payment.", "action": "translate"}).json()
+    assert r["text"].startswith("[Arabic]")
+    assert client.post("/api/notes/ai", json={"text": "  ", "action": "correct"}).status_code == 400
+    assert client.post("/api/notes/ai", json={"text": "x", "action": "poem"}).status_code == 400
+
+
+def test_text_box_notes(client, pdf_doc):
+    style = {"fs": 14 / 595, "font": "serif", "bold": True, "strike": True, "color": "#D92D20"}
+    n = client.post("/api/notes", json={"document_id": pdf_doc["id"], "page": 1, "mark": "textbox",
+                                        "rects": [[0.2, 0.3, 0.4, 0.05]], "body": "Confirm the retention amount", "style": style}).json()
+    assert n["style"]["font"] == "serif"
+    moved = client.patch(f"/api/notes/{n['id']}", json={"rects": [[0.5, 0.6, 0.3, 0.05]], "style": {**style, "italic": True}}).json()
+    assert moved["rects"] == [[0.5, 0.6, 0.3, 0.05]] and moved["style"]["italic"]
+    assert client.patch(f"/api/notes/{n['id']}", json={"page": 2}).status_code == 400   # stays on its own page
+    data = client.get(f"/api/documents/{pdf_doc['id']}/annotated.pdf").content
+    with pymupdf.open(stream=data, filetype="pdf") as pdf:
+        assert "the retention amount" in " ".join(pdf[0].get_text().split())
+    # a plain note turned into a text box keeps its id and loses its sticky
+    plain = client.post("/api/notes", json={"document_id": pdf_doc["id"], "page": 1, "body": "Ask about the bond",
+                                            "sticky": {"x": 0.9, "y": 0.2, "open": True}}).json()
+    turned = client.patch(f"/api/notes/{plain['id']}", json={"mark": "textbox", "rects": [[0.1, 0.2, 0.35, 0.05]],
+                                                             "sticky": None, "style": style}).json()
+    assert turned["mark"] == "textbox" and turned["sticky"] is None

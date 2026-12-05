@@ -137,7 +137,7 @@ export default function PdfView({ url, notes, numbers, activeNote, jump, onSelec
           <div key={i} ref={(el) => { pageRefs.current[i] = el; }} data-page={i + 1} className="page-row">
             <div className="page-wrap">
               <PdfPage pdf={pdf} number={i + 1} scale={scale} width={width} height={size.h * scale}
-                notes={notes.filter((n) => n.page === i + 1 && n.rects?.length && n.mark !== "ink")} numbers={numbers} activeNote={activeNote}
+                notes={notes.filter((n) => n.page === i + 1 && n.rects?.length && n.mark !== "ink" && n.mark !== "textbox")} numbers={numbers} activeNote={activeNote}
                 inkNotes={notes.filter((n) => n.page === i + 1 && n.mark === "ink" && n.ink?.length)}
                 onNoteClick={onNoteClick} flash={jump && jump.page === i + 1 ? jump : null} pen={pen} />
               {renderOverlay?.(i + 1, size.h * scale, width)}

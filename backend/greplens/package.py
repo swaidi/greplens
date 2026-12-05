@@ -127,7 +127,8 @@ def _notes_docx(data: dict) -> bytes | None:
             head = out.add_paragraph()
             run = head.add_run(_location(n, segs))
             run.bold = True
-            label = " · ".join(x for x in [(n.get("category") or ("Pen mark" if n.get("mark") == "ink" else "Note")).capitalize(),
+            kind = "Text box" if n.get("mark") == "textbox" else "Pen mark" if n.get("mark") == "ink" else "Note"
+            label = " · ".join(x for x in [kind if n.get("mark") in ("textbox", "ink") else (n.get("category") or kind).capitalize(),
                                             (n.get("status") or "open").capitalize(), n.get("author") or ""] if x)
             meta = head.add_run(f"   {label}")
             meta.font.size, meta.font.color.rgb = Pt(9), gray
