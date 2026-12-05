@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { api, appVersion, Profile, Workspace } from "../api";
 import { useI18n } from "../i18n";
 import { DropMessage, DropOverlay, useFileDrop } from "../filedrop";
-import { IconDownload, IconGear, Logo } from "../icons";
-import { OnlineProblem } from "./OnlineAI";
+import { IconDownload, IconGear, IconShare, IconTrash, Logo } from "../icons";
+import { HomeAiSwitch, OnlineProblem } from "./OnlineAI";
+import { ExportDialog } from "./PackageExport";
+import PenTest from "./PenTest";
 import type { View } from "../App";
 import { HelpButton } from "./Tour";
 
@@ -63,7 +65,7 @@ export function CategoryPicker({ value, onChange }: { value: string[]; onChange:
   useEffect(() => { api.get<Profile[]>("/api/profiles").then(setProfiles); }, []);
   const toggle = (id: string) => {
     if (value.includes(id)) onChange(value.filter((x) => x !== id));
-    else onChange(value.length < 2 ? [...value, id] : [value[1], id]);
+    else onChange(value.length < 3 ? [...value, id] : [...value.slice(1), id]);
   };
   return (
     <div className="row wrap">
@@ -82,7 +84,19 @@ export default function Home({ go }: { go: (v: View) => void }) {
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
   const [cats, setCats] = useState<string[]>(["general"]);
+  const [localOnly, setLocalOnly] = useState(false);
   const [message, setMessage] = useState("");
+  const [selecting, setSelecting] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null);
+  const [exporting, setExporting] = useState<string[] | null>(null);
+  const [penTest, setPenTest] = useState(false);
+  const pick = (id: string) => setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
+  const nameOf = (id: string) => items.find((w) => w.id === id)?.name ?? id;
+  const removeMany = async (ids: string[]) => {
+    await api.post("/api/workspaces/delete", { ids });
+    setConfirmDelete(null); setSelected([]); setSelecting(false); load();
+  };
   const [version, setVersion] = useState("");
   useEffect(() => { appVersion().then(setVersion); }, []);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -92,14 +106,18 @@ export default function Home({ go }: { go: (v: View) => void }) {
   const catName = (id: string) => { const p = profiles.find((x) => x.id === id); return p ? (lang === "ar" ? p.name_ar : p.name) : id; };
 
   const create = async () => {
-    const ws = await api.post<Workspace>("/api/workspaces", { name, categories: cats });
+    const ws = await api.post<Workspace>("/api/workspaces", { name, categories: cats, local_only: localOnly });
     setCreating(false);
     go({ name: "workspace", id: ws.id });
   };
   const importPkg = async (file: File) => {
     try {
-      const r = await api.upload<{ workspace_id: string; name: string; notes: number; documents: number }>("/api/packages/import", file);
-      setMessage(`${r.name}: +${r.documents} ${t("documents")}, +${r.notes} ${t("notesCount")}`);
+      const r = await api.upload<{ workspace_id: string; name: string; notes: number; documents: number;
+        workspaces: { name: string }[]; skills: number; skipped_skills: { name: string }[] }>("/api/packages/import", file);
+      const who = r.workspaces.length > 1 ? `${r.workspaces.length} ${t("workspacesCount")}` : r.name;
+      setMessage(`${who}: +${r.documents} ${t("documents")}, +${r.notes} ${t("notesCount")}`
+        + (r.skills ? `, +${r.skills} ${t("skillsCount")}` : "")
+        + (r.skipped_skills.length ? `. ${t("pkgSkippedSkills")}: ${r.skipped_skills.map((s) => s.name).join(", ")}` : ""));
       load();
     } catch (e) { setMessage(String(e)); }
   };
@@ -112,6 +130,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
       <header className="topbar">
         <span className="brand"><Logo />GrepLens{version && <span className="muted small" style={{ fontWeight: 500, marginInlineStart: 6 }}>{version}</span>}</span>
         <span className="grow" />
+        <button className="btn" data-tour="pen-test" onClick={() => setPenTest(true)}>{t("penTest")}</button>
         <HelpButton />
         <button className="icon-btn" aria-label={t("settings")} onClick={() => go({ name: "settings" })}><IconGear /></button>
       </header>
@@ -126,14 +145,32 @@ export default function Home({ go }: { go: (v: View) => void }) {
           <input ref={fileRef} type="file" accept=".greplens,.zip" hidden
             onChange={(e) => { const f = e.target.files?.[0]; if (f) importPkg(f); e.target.value = ""; }} />
           <button className="btn big" data-tour="import" onClick={() => fileRef.current?.click()}><IconDownload />{t("importPackage")}</button>
-          <button className="btn big primary" data-tour="new-ws" onClick={() => { setName(""); setCats(["general"]); setCreating(true); }}>+ {t("newWorkspace")}</button>
+          <button className="btn big primary" data-tour="new-ws" onClick={() => { setName(""); setCats(["general"]); setLocalOnly(false); setCreating(true); }}>+ {t("newWorkspace")}</button>
+        </div>
+        <div className="row wrap" style={{ justifyContent: "space-between", gap: 10 }}>
+          <HomeAiSwitch />
+          {items.length > 0 && (!selecting
+            ? <button className="btn" onClick={() => { setSelecting(true); setSelected([]); }}>{t("selectWorkspaces")}</button>
+            : <span className="row wrap">
+                <span className="muted small">{t("nSelected", { n: String(selected.length) })}</span>
+                <button className="btn" onClick={() => setSelected(selected.length === items.length ? [] : items.map((w) => w.id))}>
+                  {selected.length === items.length ? t("selectNone") : t("selectAll")}</button>
+                <button className="btn" disabled={!selected.length} onClick={() => setExporting(selected)}><IconShare />{t("exportSelected")}</button>
+                <button className="btn danger" disabled={!selected.length} onClick={() => setConfirmDelete(selected)}><IconTrash />{t("deleteSelected")}</button>
+                <button className="btn" onClick={() => { setSelecting(false); setSelected([]); }}>{t("cancel")}</button>
+              </span>)}
         </div>
         {message && <div className="card small">{message}</div>}
         {items.length === 0 && <div className="card muted">{t("noWorkspaces")}</div>}
         <div className="grid-cards">
           {items.map((w) => (
-            <button key={w.id} className="ws-card" onClick={() => go({ name: "workspace", id: w.id })}>
-              <div className="row wrap">{w.categories.map((c) => <span key={c} className="pill">{catName(c)}</span>)}</div>
+            <div key={w.id} className={`ws-card-wrap ${selected.includes(w.id) ? "picked" : ""}`}>
+            <button className="ws-card" aria-pressed={selecting ? selected.includes(w.id) : undefined}
+              onClick={() => selecting ? pick(w.id) : go({ name: "workspace", id: w.id })}>
+              <div className="row wrap">
+                {selecting && <input type="checkbox" tabIndex={-1} readOnly checked={selected.includes(w.id)} aria-hidden="true" />}
+                {w.categories.map((c) => <span key={c} className="pill">{catName(c)}</span>)}
+                {!!w.local_only && <span className="pill" title={t("keptLocalHint")}>🔒 {t("keptLocal")}</span>}</div>
               <div style={{ fontSize: 17, fontWeight: 700 }}>{w.name}</div>
               <div className="row wrap muted small" style={{ gap: "6px 16px" }}>
                 <span>{String(w.documents)} {t("documents")}</span>
@@ -144,6 +181,9 @@ export default function Home({ go }: { go: (v: View) => void }) {
                 {new Date(w.updated * 1000).toLocaleDateString(lang === "ar" ? "ar-SA" : "en-GB")}
               </div>
             </button>
+            {!selecting && <button className="icon-btn ws-card-del" aria-label={t("deleteWorkspace")} title={t("deleteWorkspace")}
+              onClick={() => setConfirmDelete([w.id])}><IconTrash /></button>}
+            </div>
           ))}
         </div>
       </main>
@@ -156,10 +196,36 @@ export default function Home({ go }: { go: (v: View) => void }) {
                 onKeyDown={(e) => e.key === "Enter" && name.trim() && create()} /></label>
             <div className="col"><span>{t("categories")} <span className="muted small">· {t("selectUpTo2")}</span></span>
               <CategoryPicker value={cats} onChange={setCats} /></div>
+            <label className="row" style={{ gap: 8, alignItems: "flex-start" }}>
+              <input type="checkbox" checked={localOnly} onChange={(e) => setLocalOnly(e.target.checked)} style={{ marginTop: 3 }} />
+              <span className="col" style={{ gap: 0 }}><span>{t("keepOnComputer")}</span><span className="muted small">{t("keepOnComputerHint")}</span></span>
+            </label>
             <div className="row" style={{ justifyContent: "flex-end" }}>
               <button className="btn" onClick={() => setCreating(false)}>{t("cancel")}</button>
               <button className="btn primary" disabled={!name.trim()} onClick={create}>{t("create")}</button>
             </div>
+          </div>
+        </div>
+      )}
+      {confirmDelete && (
+        <div className="modal-back" onClick={() => setConfirmDelete(null)}>
+          <div className="modal" style={{ maxWidth: 480 }} role="alertdialog" aria-label={t("deleteWorkspace")} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 19 }}>{confirmDelete.length > 1 ? t("deleteNWorkspaces", { n: String(confirmDelete.length) }) : t("deleteWorkspace")}</h2>
+            <ul className="small" style={{ margin: 0, paddingInlineStart: 20 }}>{confirmDelete.map((id) => <li key={id}><strong>{nameOf(id)}</strong></li>)}</ul>
+            <p className="small" style={{ margin: 0 }}>{t("deleteWorkspaceWarn")}</p>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
+              <button className="btn" onClick={() => setConfirmDelete(null)}>{t("cancel")}</button>
+              <button className="btn danger" onClick={() => removeMany(confirmDelete)}>{t("deletePermanently")}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {exporting && <ExportDialog ids={exporting} names={exporting.map(nameOf)} onClose={() => setExporting(null)} />}
+      {penTest && (
+        <div className="modal-back" onClick={() => setPenTest(false)}>
+          <div className="modal" style={{ maxWidth: 720 }} role="dialog" aria-label={t("penTest")} onClick={(e) => e.stopPropagation()}>
+            <PenTest />
+            <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn" onClick={() => setPenTest(false)}>{t("close")}</button></div>
           </div>
         </div>
       )}

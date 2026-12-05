@@ -9,17 +9,19 @@ import subprocess
 import sys
 import tempfile
 import webbrowser
+import zipfile
 from contextlib import asynccontextmanager
 from pathlib import Path
 from urllib.parse import quote
 
+import httpx
 import uvicorn
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, penlog, profiles, qa, review, translate, updates
+from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, penlog, profiles, qa, skills, review, translate, updates
 from .config import API_PORT, load_settings, save_settings
 
 @asynccontextmanager
@@ -210,7 +212,8 @@ def update_progress():
 # ------------------------------------------------------------------ workspaces and documents
 class WorkspaceBody(BaseModel):
     name: str
-    categories: list[str] = []
+    categories: list[str] = []   # skill ids (named "categories" before 0.3.0)
+    local_only: bool = False
 
 
 @app.get("/api/workspaces")
@@ -227,8 +230,21 @@ def list_workspaces():
 
 @app.post("/api/workspaces")
 def create_workspace(body: WorkspaceBody):
-    return db.insert("workspaces", {"name": body.name.strip() or "Untitled", "categories": body.categories[:2],
-                                    "created": db.now(), "updated": db.now()})
+    return db.insert("workspaces", {"name": body.name.strip() or "Untitled", "categories": body.categories[:3],
+                                    "local_only": 1 if body.local_only else 0, "created": db.now(), "updated": db.now()})
+
+
+class DeleteMany(BaseModel):
+    ids: list[str]
+
+
+@app.post("/api/workspaces/delete")
+def delete_workspaces(body: DeleteMany):
+    """Delete several workspaces at once (their documents, notes and instruction files)."""
+    for ws_id in body.ids:
+        if db.get("workspaces", ws_id):
+            delete_workspace(ws_id)
+    return {"ok": True, "deleted": len(body.ids)}
 
 
 @app.patch("/api/workspaces/{ws_id}")
@@ -626,13 +642,76 @@ def get_profiles():
 
 @app.post("/api/profiles")
 def save_profile(body: dict):
-    return profiles.save(body)
+    """A skill the user writes or edits here (imported skills come through /api/skills/install)."""
+    return profiles.save({k: v for k, v in body.items() if k not in ("source", "label", "verdict", "skipped", "builtin")})
 
 
 @app.delete("/api/profiles/{pid}")
 def delete_profile(pid: str):
     profiles.delete(pid)
     return {"ok": True}
+
+
+# ------------------------------------------------------------------ skills (find, check, add)
+@app.get("/api/skills/search")
+def skills_search(q: str, source: str = "all"):
+    if len(q.strip()) < 2:
+        raise HTTPException(400, "Describe the skill in a few words.")
+    return skills.search(q.strip()[:300], source if source in ("all", "official", "community") else "all")
+
+
+@app.post("/api/skills/check-file")
+async def skills_check_file(file: UploadFile = File(...)):
+    data = await file.read()
+    if len(data) > 5_000_000:
+        raise HTTPException(400, "This file is too large for a skill.")
+    try:
+        skill = skills.from_upload(file.filename or "skill.md", data)
+    except (ValueError, zipfile.BadZipFile) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return skills.draft(skill, {"kind": "file", "name": file.filename})
+
+
+class RemoteSkill(BaseModel):
+    repo: str
+    path: str = ""
+    source: str = "community"
+    page: str = ""
+
+
+@app.post("/api/skills/check-remote")
+def skills_check_remote(body: RemoteSkill):
+    try:
+        return skills.fetch(body.repo, body.path, body.source, body.page)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except httpx.HTTPError as exc:
+        raise HTTPException(502, skills._net(exc)) from exc
+
+
+class DraftBody(BaseModel):
+    draft_id: str
+    approve_warning: bool = False
+
+
+@app.post("/api/skills/summary")
+def skills_summary(body: DraftBody):
+    try:
+        return {"summary": skills.summarize(body.draft_id)}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - the AI may be unavailable; the check itself still stands
+        raise HTTPException(503, f"The AI summary is not available right now ({exc}).") from exc
+
+
+@app.post("/api/skills/install")
+def skills_install(body: DraftBody):
+    try:
+        return skills.install(body.draft_id, body.approve_warning)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
 
 
 # ------------------------------------------------------------------ export and sharing
@@ -644,9 +723,26 @@ def export_word(doc_id: str):
 
 
 @app.get("/api/workspaces/{ws_id}/package")
-def export_package(ws_id: str):
+def export_package(ws_id: str, include: str = ""):
     _must("workspaces", ws_id)
-    data, name = package.export(ws_id)
+    try:
+        data, name = package.export(ws_id, include or None)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return _download(data, name, "application/zip")
+
+
+@app.get("/api/packages/export")
+def export_packages(ids: str, include: str = ""):
+    wanted = [i for i in ids.split(",") if i]
+    if not wanted:
+        raise HTTPException(400, "Choose at least one workspace.")
+    for i in wanted:
+        _must("workspaces", i)
+    try:
+        data, name = package.export_many(wanted, include or None)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     return _download(data, name, "application/zip")
 
 

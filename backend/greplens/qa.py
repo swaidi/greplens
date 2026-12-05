@@ -51,7 +51,7 @@ def _answer(doc, document_id, question, mode, categories, history, asked) -> dic
     personas = " and ".join(p["persona"] for p in chosen)
     gk_rule = GK_DOC_ONLY if mode == "doc" else GK_CATEGORY.format(personas=personas)
     numbered = "\n\n".join(f"[{i}] ({s['location']})\n{s['text']}" for i, s in enumerate(sources, 1))
-    extra = instructions.for_prompt(doc["workspace_id"], question)
+    extra = instructions.for_prompt(doc["workspace_id"], question, [p["id"] for p in chosen])
     messages = [{"role": "system", "content": SYSTEM.format(gk_rule=gk_rule) + (f"\n\n{extra}" if extra else "")}]
     for turn in history:
         content = turn["content"]

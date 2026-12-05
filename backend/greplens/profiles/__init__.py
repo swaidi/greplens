@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from pathlib import Path
 
 from ..config import data_dir
@@ -28,17 +29,34 @@ def list_profiles() -> list[dict]:
 
 def get_many(ids: list[str]) -> list[dict]:
     known = {p["id"]: p for p in list_profiles()}
-    chosen = [known[i] for i in ids if i in known][:2]
+    chosen = [known[i] for i in ids if i in known][:3]
     return chosen or [known["general"]]
 
 
 def save(profile: dict) -> dict:
+    """Save a user skill. Imported skills carry their instructions in "body" and where they came from."""
+    _user_dir().mkdir(parents=True, exist_ok=True)
     pid = profile.get("id") or re.sub(r"[^a-z0-9]+", "-", profile["name"].lower()).strip("-") or "custom"
-    item = {"id": pid, "name": profile["name"], "name_ar": profile.get("name_ar", profile["name"]),
+    if not profile.get("id"):  # a new skill never replaces another one with the same name
+        base, n = pid, 2
+        while pid in {p["id"] for p in list_profiles()}:
+            pid, n = f"{base}-{n}", n + 1
+    item = {"id": pid, "name": profile["name"], "name_ar": profile.get("name_ar") or profile["name"],
             "persona": profile.get("persona") or f"a {profile['name'].lower()} reviewer",
-            "focus": [f.strip() for f in profile.get("focus", []) if f.strip()]}
+            "focus": [f.strip() for f in profile.get("focus", []) if f.strip()],
+            "description": (profile.get("description") or "")[:600], "body": profile.get("body") or ""}
+    for key in ("source", "label", "verdict", "skipped"):
+        if profile.get(key) is not None:
+            item[key] = profile[key]
+    item["added"] = profile.get("added") or time.time()
     (_user_dir() / f"{pid}.json").write_text(json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8")
     return item
+
+
+def prompt_text(ids: list[str]) -> list[tuple[str, str]]:
+    """(name, instructions) for skills that carry their own instructions (imported skills)."""
+    known = {p["id"]: p for p in list_profiles()}
+    return [(known[i]["name"], known[i]["body"]) for i in ids if i in known and known[i].get("body")]
 
 
 def delete(pid: str) -> None:

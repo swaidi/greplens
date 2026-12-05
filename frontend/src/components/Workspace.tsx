@@ -17,6 +17,7 @@ import AssistantPanel from "./AssistantPanel";
 import InstructionsDialog from "./InstructionsDialog";
 import { MindMapView, MindNode, Question, QuizView } from "./Tools";
 import { HelpButton } from "./Tour";
+import { ExportDialog } from "./PackageExport";
 
 export type Selection = { page: number; rects: number[][]; quote: string; segment_id: string | null; start: number | null;
   end: number | null; x: number; y: number };
@@ -33,6 +34,7 @@ const DOC_TYPES = ".pdf,.docx,.xlsx,.xlsm,.pptx,.txt,.md,.csv";
 export default function WorkspaceView({ id, go }: { id: string; go: (v: View) => void }) {
   const { t, lang, setLang } = useI18n();
   const [ws, setWs] = useState<Workspace | null>(null);
+  const [sharing, setSharing] = useState(false);
   const [online, setOnline] = useState<OnlineStatus | null>(null);
   useEffect(() => { onlineStatus(true).then(setOnline).catch(() => {}); }, []);
   const [docs, setDocs] = useState<Doc[]>([]);
@@ -522,7 +524,8 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
           onClick={() => revRef.current?.click()} {...revDrop.props}>{t("addRevision")}</button>}
         <span className="grow" />
         {doc && <button className="btn" data-tour="export" onClick={() => download(`/api/documents/${doc.id}/export.docx`)}><IconDownload />{t("exportWord")}</button>}
-        <button className="btn" onClick={() => download(`/api/workspaces/${id}/package`)}><IconShare />{t("sharePkg")}</button>
+        <button className="btn" onClick={() => setSharing(true)}><IconShare />{t("sharePkg")}</button>
+        {sharing && <ExportDialog ids={[id]} names={[ws?.name ?? ""]} onClose={() => setSharing(false)} />}
         <div className="seg" role="group" aria-label={t("language")}>
           <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>EN</button>
           <button className={lang === "ar" ? "on" : ""} onClick={() => setLang("ar")}>عربي</button>

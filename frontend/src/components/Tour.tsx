@@ -39,12 +39,12 @@ const TOPICS: Topic[] = [
     { target: "undo", text: "tPen4", where: "wPdf" },
   ] },
   { id: "tOnline", steps: [
-    { target: "set-aiService", text: "tOnline1", where: "wSettings" },
+    { target: "ai-switch", text: "tOnline1", where: "wHome" },
     { target: "lock", text: "tOnline2", where: "wWorkspaceOnline" },
   ] },
   { id: "tUpdates", steps: [
     { target: "set-updates", text: "tUpdates1", where: "wSettings" },
-    { target: "set-penTest", text: "tUpdates2", where: "wSettings" },
+    { target: "pen-test", text: "tUpdates2", where: "wHome" },
   ] },
 ];
 

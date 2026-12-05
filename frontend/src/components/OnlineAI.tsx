@@ -235,3 +235,41 @@ function StepPicture({ kind }: { kind: string }) {
   if (kind === "copyKey") return <svg {...common}><rect x="16" y="14" width="22" height="26" rx="3" /><path d="M10 34V10a2 2 0 0 1 2-2h18" /></svg>;
   return <svg {...common}><circle cx="24" cy="18" r="7" /><path d="M10 40c2-8 8-11 14-11s12 3 14 11" /></svg>;
 }
+
+/** Home page switch: AI on this computer, or the connected online service. Choosing Online without a
+ * connected service opens the short connect step. */
+export function HomeAiSwitch() {
+  const { t } = useI18n();
+  const [status, setStatus] = useState<OnlineStatus | null>(null);
+  const [connecting, setConnecting] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { onlineStatus(true).then(setStatus).catch(() => {}); }, []);
+  if (!status) return null;
+  const online = status.source === "online";
+  const choose = async (source: "local" | "online") => {
+    setError("");
+    if (source === "online" && !status.provider) { setConnecting(true); return; }
+    try { setStatus(await api.post<OnlineStatus>("/api/ai/source", { source })); statusCall = null; }
+    catch (e) { setError(String(e).replace(/^Error: /, "")); }
+  };
+  return (
+    <div className="row wrap ai-switch" data-tour="ai-switch" role="group" aria-label={t("aiService")}>
+      <span className="muted small">{t("aiLabel")}</span>
+      <div className="seg">
+        <button className={!online ? "on" : ""} aria-pressed={!online} onClick={() => choose("local")}>{t("sourceLocal")}</button>
+        <button className={online ? "on" : ""} aria-pressed={online} onClick={() => choose("online")}>
+          {t("sourceOnline")}{status.provider_name ? ` · ${status.provider_name}` : ""}</button>
+      </div>
+      {error && <span className="small" style={{ color: "var(--danger-text)" }}>{error}</span>}
+      {connecting && (
+        <div className="modal-back" onClick={() => setConnecting(false)}>
+          <div className="modal" style={{ maxWidth: 560 }} role="dialog" aria-label={t("aiService")} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 19 }}>{t("aiService")}</h2>
+            <OnlineConnect status={status} onConnected={(s) => { statusCall = null; setStatus(s); setConnecting(false); }} />
+            <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn" onClick={() => setConnecting(false)}>{t("cancel")}</button></div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
