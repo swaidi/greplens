@@ -210,7 +210,8 @@ def update_progress():
 # ------------------------------------------------------------------ workspaces and documents
 class WorkspaceBody(BaseModel):
     name: str
-    categories: list[str] = []
+    categories: list[str] = []   # skill ids (named "categories" before 0.3.0)
+    local_only: bool = False
 
 
 @app.get("/api/workspaces")
@@ -228,7 +229,20 @@ def list_workspaces():
 @app.post("/api/workspaces")
 def create_workspace(body: WorkspaceBody):
     return db.insert("workspaces", {"name": body.name.strip() or "Untitled", "categories": body.categories[:2],
-                                    "created": db.now(), "updated": db.now()})
+                                    "local_only": 1 if body.local_only else 0, "created": db.now(), "updated": db.now()})
+
+
+class DeleteMany(BaseModel):
+    ids: list[str]
+
+
+@app.post("/api/workspaces/delete")
+def delete_workspaces(body: DeleteMany):
+    """Delete several workspaces at once (their documents, notes and instruction files)."""
+    for ws_id in body.ids:
+        if db.get("workspaces", ws_id):
+            delete_workspace(ws_id)
+    return {"ok": True, "deleted": len(body.ids)}
 
 
 @app.patch("/api/workspaces/{ws_id}")

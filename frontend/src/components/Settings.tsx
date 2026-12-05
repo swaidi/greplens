@@ -4,7 +4,6 @@ import { Key, useI18n } from "../i18n";
 import { IconBack, IconTrash } from "../icons";
 import type { View } from "../App";
 import type { Existing } from "./Setup";
-import PenTest from "./PenTest";
 import { openFeedback } from "./Feedback";
 import { HelpButton } from "./Tour";
 import { applyTheme, Theme } from "../theme";
@@ -19,7 +18,7 @@ type ModelsInfo = { installed: Record<string, { name: string; path: string; sour
 type DlProgress = { items: Record<string, { status: string; done_bytes: number; total: number; message: string }> };
 type Settings = { theme?: Theme; view?: "split" | "margin" | "page"; language: string; update_check: boolean; author: string; models_dir: string; engine: string };
 type Term = { id: string; en: string; ar: string };
-const SECTIONS: Key[] = ["aiService", "deviceModels", "appearance", "language", "reviewCategories", "glossary", "penTest", "updates", "about"];
+const SECTIONS: Key[] = ["aiService", "deviceModels", "appearance", "language", "reviewCategories", "glossary", "updates", "about"];
 const roleOf = (e: Existing) => (e as Existing & { role?: string }).role ?? "";
 const ROLE: Record<string, Key> = { fast: "feat_qa", review: "feat_review", embed: "feat_search" };
 
@@ -266,7 +265,6 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
             </>
           )}
 
-          {section === "penTest" && <PenTest />}
 
           {section === "about" && settings && (
             <>
