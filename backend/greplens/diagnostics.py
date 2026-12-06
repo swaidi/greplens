@@ -23,8 +23,8 @@ from .config import data_dir, load_settings, resources_dir
 _SECRET = re.compile(r"(sk-[A-Za-z0-9._-]{8,}|xoxb-[A-Za-z0-9-]+|AIza[A-Za-z0-9_-]{20,})")
 
 # Logs and small settings worth including; large per-document data and the database are never included.
-_LOG_NAMES = ("backend.log", "online.log", "engine-embed.log", "engine-fast.log",
-              "updates.log", "update-helper.log", "update-helper.out", "pen.log")
+_LOG_NAMES = ("backend.log", "online.log", "engine-embed.log", "engine-fast.log", "engine-review.log",
+              "updates.log", "update-helper.log", "update-helper.out", "pen.log", "activity.jsonl")
 
 
 def _redact(text: str) -> str:
@@ -205,10 +205,13 @@ def send_report(sender: str, subject: str, body: str, screenshot_b64: str = "", 
     data = build_zip(f"Subject: {subject}\nFrom: {sender or '-'}\n\n{text}", screenshot_b64)
     path = _report_folder() / name
     path.write_bytes(data)
+    from . import activity
+    activity.log("file", "Saved a problem report", file=str(path))
     mailto = f"mailto:{SUPPORT_EMAIL}?subject={quote(subject)}&body={quote(text[:1800])}"
     opened = folder = False
     if open_apps:
         opened = _open(mailto)
         folder = show_file(path)
+        activity.log("program", "Opened the email app and the folder with the report file")
     return {"name": name, "path": str(path), "to": SUPPORT_EMAIL, "subject": subject, "body": text,
             "email_opened": opened, "folder_opened": folder}

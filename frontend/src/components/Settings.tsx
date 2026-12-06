@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ActivityLog, IdleEngineSetting, NetworkSettings, NotificationSettings } from "./SettingsExtra";
 import { api, appVersion } from "../api";
 import { Key, useI18n } from "../i18n";
 import { IconBack, IconTrash } from "../icons";
@@ -19,7 +20,8 @@ type ModelsInfo = { installed: Record<string, { name: string; path: string; sour
 type DlProgress = { items: Record<string, { status: string; done_bytes: number; total: number; message: string }> };
 type Settings = { theme?: Theme; view?: "split" | "margin" | "page"; language: string; update_check: boolean; author: string; models_dir: string; engine: string };
 type Term = { id: string; en: string; ar: string };
-const SECTIONS: Key[] = ["aiService", "deviceModels", "appearance", "language", "reviewCategories", "glossary", "updates", "about"];
+const SECTIONS: Key[] = ["aiService", "deviceModels", "appearance", "language", "reviewCategories", "glossary", "notificationsSet",
+  "privacyNetwork", "activityLog", "updates", "about"];
 const roleOf = (e: Existing) => (e as Existing & { role?: string }).role ?? "";
 const ROLE: Record<string, Key> = { fast: "feat_qa", review: "feat_review", embed: "feat_search" };
 
@@ -84,9 +86,13 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
         <section className="card col" style={{ flex: "999 1 560px", minWidth: 0, padding: "24px 26px", gap: 16 }}>
           {section !== "aiService" && <h2 style={{ fontSize: 20 }}>{t(section)}</h2>}
           {section === "aiService" && <OnlineSettings />}
+          {section === "notificationsSet" && <NotificationSettings />}
+          {section === "privacyNetwork" && <NetworkSettings />}
+          {section === "activityLog" && <ActivityLog />}
 
           {section === "deviceModels" && hw && models && (
             <>
+              <IdleEngineSetting />
               <div className="grid3">
                 <div className="card"><div className="muted small">{t("processor")}</div><strong>{hw.cpu}</strong>
                   {models.engine.native_arm64 && <div className="muted small">{t("armNative")}</div>}</div>

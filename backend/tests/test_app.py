@@ -929,3 +929,77 @@ def test_text_box_notes(client, pdf_doc):
     turned = client.patch(f"/api/notes/{plain['id']}", json={"mark": "textbox", "rects": [[0.1, 0.2, 0.35, 0.05]],
                                                              "sticky": None, "style": style}).json()
     assert turned["mark"] == "textbox" and turned["sticky"] is None
+
+
+def test_bookmarks_and_exports(client, workspace, pdf_doc):
+    b = client.post("/api/bookmarks", json={"document_id": pdf_doc["id"], "page": 2, "title": "Payment terms",
+                                            "label": "Discuss", "color": "#D92D20"}).json()
+    assert b["page"] == 2 and b["label"] == "Discuss"
+    assert client.post("/api/bookmarks", json={"document_id": pdf_doc["id"], "page": 999}).status_code == 400
+    listed = client.get(f"/api/documents/{pdf_doc['id']}/bookmarks").json()
+    assert [x["title"] for x in listed["mine"]] == ["Payment terms"] and isinstance(listed["pdf"], list)
+    assert client.patch(f"/api/bookmarks/{b['id']}", json={"title": "Payment"}).json()["title"] == "Payment"
+    data = client.get(f"/api/documents/{pdf_doc['id']}/annotated.pdf").content
+    with pymupdf.open(stream=data, filetype="pdf") as pdf:
+        toc = pdf.get_toc()
+        assert [1, "GrepLens bookmarks", 2] in toc and [2, "[Discuss] Payment", 2] in toc
+    pkg = client.get(f"/api/workspaces/{workspace['id']}/package?include=workspace").content
+    manifest = json.loads(zipfile.ZipFile(io.BytesIO(pkg)).read("Sample MEP Contract/GrepLens data/manifest.json"))
+    assert manifest["bookmarks"][0]["title"] == "Payment"
+    assert client.delete(f"/api/bookmarks/{b['id']}").status_code == 200
+    assert client.get(f"/api/documents/{pdf_doc['id']}/bookmarks").json()["mine"] == []
+
+
+def test_events_activity_and_ethernet_block(client, pdf_doc, monkeypatch):
+    seen = client.get("/api/events?after=0").json()
+    assert any(e["title"] == "Document ready" for e in seen["events"]) and seen["enabled"]
+    assert client.get(f"/api/events?after={seen['seq']}").json()["events"] == []
+    from greplens import activity
+    import httpx
+    activity.guard("GET", "127.0.0.1", "/v1/models")          # local: neither logged nor blocked
+    client.patch("/api/settings", json={"block_on_ethernet": True})
+    monkeypatch.setenv("GREPLENS_FAKE_ETHERNET", "1")
+    assert client.get("/api/network").json()["blocked"]
+    try:
+        httpx.get("https://api.github.com/repos/swaidi/greplens/releases/latest", timeout=5)
+        raise AssertionError("the request should have been blocked")
+    except httpx.ConnectError as exc:
+        assert "Ethernet" in str(exc)
+    monkeypatch.setenv("GREPLENS_FAKE_ETHERNET", "0")
+    activity.guard("GET", "skills.sh", "/api/search")            # allowed again: logged with its purpose
+    client.patch("/api/settings", json={"block_on_ethernet": False})
+    texts = [e["text"] for e in client.get("/api/activity").json()["entries"]]
+    assert any(t.startswith("Blocked: Update (api.github.com)") for t in texts)
+    assert any(t == "Skill search: GET skills.sh" for t in texts)
+    assert any(t.startswith("Ethernet block set to True") for t in texts)
+    export = client.get("/api/activity/export")
+    assert export.status_code == 200 and b"GrepLens activity log" in export.content
+
+
+def test_engine_key_and_idle_stop(client):
+    from greplens import engine
+
+    class Proc:
+        pid = 4242
+        def __init__(self): self.running = True
+        def poll(self): return None if self.running else 0
+        def terminate(self): self.running = False
+        def wait(self, timeout=None): return 0
+        def kill(self): self.running = False
+
+    port = engine.PORTS["fast"]
+    engine._keys[port] = "secret-key"
+    assert engine.headers(f"http://127.0.0.1:{port}/v1") == {"Authorization": "Bearer secret-key"}
+    proc = Proc()
+    engine._procs["fast"] = proc
+    engine._last_used["fast"] = 0
+    with engine.busy(f"http://127.0.0.1:{port}/v1"):
+        engine._last_used["fast"] = 0
+        assert engine.stop_idle() == []                          # never while a request is running
+    engine._last_used["fast"] = 0
+    assert client.patch("/api/settings", json={"engine_idle_minutes": "abc"}).status_code == 400
+    client.patch("/api/settings", json={"engine_idle_minutes": 0})
+    assert engine.stop_idle() == []                              # 0 = never
+    client.patch("/api/settings", json={"engine_idle_minutes": 20})
+    assert engine.stop_idle() == ["fast"] and not proc.running
+    client.patch("/api/settings", json={"engine_idle_minutes": 10})

@@ -63,7 +63,9 @@ def _data(workspace_id: str) -> dict:
     for d in docs:
         reviews += db.query("SELECT * FROM reviews WHERE document_id = ?", (d["id"],))
         findings += db.query("SELECT * FROM findings WHERE document_id = ?", (d["id"],))
-    return {"ws": ws, "docs": docs, "reviews": reviews, "findings": findings,
+    from . import bookmarks
+    marks = [b for d in docs for b in bookmarks.of_document(d["id"])]
+    return {"ws": ws, "docs": docs, "reviews": reviews, "findings": findings, "bookmarks": marks,
             "notes": db.query("SELECT * FROM notes WHERE workspace_id = ? ORDER BY page, created", (workspace_id,)),
             "instructions": db.query("SELECT * FROM instructions WHERE workspace_id = ?", (workspace_id,))}
 
@@ -274,7 +276,7 @@ def _write(zf: zipfile.ZipFile, workspace_id: str, include: set[str], top: str) 
         manifest = {"format": FORMAT, "version": 2, "app": __version__, "workspace": ws,
                     "documents": [{k: d[k] for k in ("id", "filename", "kind", "sha256", "revision_of", "created")} for d in docs],
                     "files": files, "notes": data["notes"], "reviews": data["reviews"], "findings": data["findings"],
-                    "instructions": data["instructions"],
+                    "instructions": data["instructions"], "bookmarks": data["bookmarks"],
                     "skills": [{k: v for k, v in s.items() if k != "builtin"} for s in skills if not s.get("builtin")]}
         put(DATA, "manifest.json", json.dumps(manifest, ensure_ascii=False, indent=1))
     if "readme" in include:
@@ -396,6 +398,9 @@ def _import_one(zf: zipfile.ZipFile, manifest_path: str, report: dict) -> None:
         if not db.get("findings", f["id"]):
             db.insert("findings", {**f, "document_id": doc_map.get(f["document_id"], f["document_id"])})
             added["findings"] += 1
+    for b in manifest.get("bookmarks", []):
+        if not db.get("bookmarks", b["id"]):
+            db.insert("bookmarks", {**b, "document_id": doc_map.get(b["document_id"], b["document_id"])})
     for ins in manifest.get("instructions", []):
         if not db.get("instructions", ins["id"]):
             db.insert("instructions", {**ins, "workspace_id": ws["id"]})

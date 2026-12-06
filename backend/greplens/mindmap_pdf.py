@@ -131,7 +131,9 @@ def with_mind_map(document_id: str) -> tuple[bytes, str] | None:
         if 1 <= target <= doc_pages:
             out[index].insert_link({"kind": pymupdf.LINK_GOTO, "from": rect, "page": map_pages + target - 1,
                                     "to": pymupdf.Point(0, 0)})
-    new_toc = [[1, "Mind map", 1]] + [[e[0], e[1], e[2] + map_pages] + (e[3:] if len(e) > 3 else []) for e in toc]
+    from . import bookmarks
+    new_toc = [[1, "Mind map", 1]] + [[e[0], e[1], e[2] + map_pages] + (e[3:] if len(e) > 3 else []) for e in toc] \
+        + bookmarks.toc_entries(document_id, map_pages)
     try:
         out.set_toc([e[:3] for e in new_toc])
     except Exception:  # noqa: BLE001 - bookmarks are a convenience

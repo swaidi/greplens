@@ -116,3 +116,34 @@ def recognize(strokes: list[dict], lang: str = "en") -> str:
     if sys.platform != "win32":
         raise RuntimeError("Handwriting reading uses Windows.")
     return _in_thread(lambda: asyncio.run(_recognize(strokes, lang)))
+
+
+PROMPT = ("Transcribe the handwriting in this image exactly as written{lang}. Keep numbers, clause numbers and "
+          "names as written. Return only the text, with no quotes or explanation. If nothing can be read, return an "
+          "empty answer.")
+
+
+def recognize_online(strokes: list[dict], lang: str, workspace_id: str | None) -> str | None:
+    """Read handwriting with the online AI (Linux, where Windows' reader is not available).
+
+    Returns None when the online AI is not switched on, or the workspace is kept on this computer.
+    The note's strokes are drawn as an image and sent to the user's own online service; nothing else is sent.
+    """
+    from . import activity, online
+    online.set_workspace(workspace_id)
+    target = online.target("fast")
+    if not target:
+        return None
+    import base64
+
+    from .export_docx import handwriting_png
+    data = base64.b64encode(handwriting_png(strokes)).decode()
+    words = PROMPT.format(lang=" (Arabic)" if lang == "ar" else "")
+    if target["provider"] == "anthropic":
+        content = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}},
+                   {"type": "text", "text": words}]
+    else:
+        content = [{"type": "text", "text": words}, {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{data}"}}]
+    activity.log("internet", "Sent a handwritten note (as an image) to the online AI to read it", provider=target["provider"])
+    text = online.chat(target, "fast", [{"role": "user", "content": content}], max_tokens=400, temperature=0, json_mode=False)
+    return text.strip().strip('"“”')

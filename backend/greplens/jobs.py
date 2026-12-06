@@ -87,6 +87,7 @@ def _run(row: dict) -> None:
         file = result.pop("_file", None)
         db.update("jobs", job.id, {"status": "done", "progress": 1, "message": "", "result": result,
                                    "file": str(file) if file else None, "updated": db.now()})
+        _notify(row, True)
     except Cancelled:
         db.update("jobs", job.id, {"status": "cancelled", "message": "Stopped", "updated": db.now()})
     except Exception as exc:
@@ -94,6 +95,23 @@ def _run(row: dict) -> None:
         db.update("jobs", job.id, {"status": "error", "message": str(exc), "updated": db.now()})
         from . import problems
         problems.record("GL-JOB-01", f"{row['kind']}: {exc}")
+        _notify(row, False, "GL-JOB-01")
+
+
+NAMES = {"mindmap": "Mind map", "summary": "Summary", "translate": "Translation", "redact": "Redacted copy",
+         "explain": "Explanation", "tables": "Tables", "compare": "Comparison"}
+
+
+def _notify(row: dict, ok: bool, code: str = "") -> None:
+    from . import events
+    kind = row["kind"]
+    name = ("Create output" if kind.startswith("create_") else NAMES.get(kind, kind.replace("_", " ").capitalize()))
+    title = f"{name} ready" if ok else f"{name} failed ({code})"
+    if row.get("document_id"):
+        events.for_document(row["document_id"], title, ok=ok, panel="tools")
+    else:
+        ws = db.get("workspaces", row.get("workspace_id")) or {}
+        events.push(title, ws.get("name", ""), ok=ok, workspace_id=row.get("workspace_id"), panel="create")
 
 
 def get(job_id: str) -> dict | None:

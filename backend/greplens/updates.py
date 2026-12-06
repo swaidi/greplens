@@ -105,6 +105,8 @@ def _download_and_run(asset_url: str) -> None:
                 for chunk in resp.iter_bytes(256 * 1024):
                     fh.write(chunk)
                     _install["done"] += len(chunk)
+        from . import activity
+        activity.log("file", "Saved the update installer", file=str(target))
         if sys.platform == "win32":
             _open_installer(target)
             _install.update(status="opened-win", message="The installer opened. Follow its steps to update (if GrepLens is "
@@ -114,6 +116,9 @@ def _download_and_run(asset_url: str) -> None:
         if not os.environ.get("APPIMAGE"):
             # a .deb needs the system's installer, which asks for the password: hand the file to it
             subprocess.Popen(["xdg-open", str(target)], start_new_session=True, env=system_env())
+            from . import activity, events
+            activity.log("program", "Opened the downloaded package with the system installer", file=str(target))
+            events.push("Update downloaded", "The package opened in the Software installer.", panel="updates")
             _install.update(status="opened", message="The new package opened in the Software installer. Choose Install, "
                             "enter your password, then reopen GrepLens.")
             _log(f"install: opened {target} with the system installer")
@@ -127,8 +132,9 @@ def _download_and_run(asset_url: str) -> None:
     except Exception as exc:
         _log(f"install failed: {exc!r}")
         _install.update(status="error", message=f"The update could not be downloaded: {exc}")
-        from . import problems
+        from . import events, problems
         problems.record("GL-UPD-01", str(exc))
+        events.push("Update failed (GL-UPD-01)", str(exc)[:120], ok=False, panel="updates")
 
 
 def _open_installer(installer: Path) -> None:
@@ -140,6 +146,9 @@ def _open_installer(installer: Path) -> None:
     """
     subprocess.Popen(["explorer.exe", str(installer)], close_fds=True)
     _log(f"install: opened {installer} for the user to run")
+    from . import activity, events
+    activity.log("program", "Opened the downloaded installer through File Explorer", file=str(installer))
+    events.push("Update downloaded", "The installer opened. Follow its steps.", panel="updates")
 
 
 def _replace_appimage(new_file: Path) -> None:
