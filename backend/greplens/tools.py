@@ -584,6 +584,13 @@ def annotated_pdf(document_id: str, include_findings: bool = True) -> tuple[byte
                 a.set_info(title="GrepLens Review")
                 a.set_colors(stroke=(0.85, 0.18, 0.13))
                 a.update()
+        from . import bookmarks
+        marks = bookmarks.toc_entries(document_id)
+        if marks:  # the user's bookmarks, as real PDF bookmarks after the file's own
+            try:
+                pdf.set_toc([e[:3] for e in pdf.get_toc()] + marks)
+            except Exception:  # noqa: BLE001 - bookmarks are a convenience
+                pass
         data = pdf.tobytes(garbage=3, deflate=True)
     return data, re.sub(r"\.[^.]+$", "", doc_row["filename"]) + " - with notes.pdf"
 

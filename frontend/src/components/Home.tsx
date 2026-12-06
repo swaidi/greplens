@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { NetBadge } from "./Notify";
 import { api, appVersion, Profile, Workspace } from "../api";
 import { useI18n } from "../i18n";
 import { DropMessage, DropOverlay, useFileDrop } from "../filedrop";
@@ -131,6 +132,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
         <span className="brand"><Logo />GrepLens{version && <span className="muted small" style={{ fontWeight: 500, marginInlineStart: 6 }}>{version}</span>}</span>
         <span className="grow" />
         <button className="btn" data-tour="pen-test" onClick={() => setPenTest(true)}>{t("penTest")}</button>
+        <NetBadge />
         <HelpButton />
         <button className="icon-btn" aria-label={t("settings")} onClick={() => go({ name: "settings" })}><IconGear /></button>
       </header>

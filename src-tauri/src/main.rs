@@ -279,6 +279,59 @@ __SAVED__
     format!("data:text/html,{}", encode(&html))
 }
 
+/// GET a path from the back end and return the response body (HTTP/1.0, so the body ends when the stream does).
+fn backend_get(path: &str) -> Option<String> {
+    let mut stream =
+        TcpStream::connect_timeout(&([127, 0, 0, 1], PORT).into(), Duration::from_millis(500)).ok()?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(3)));
+    stream
+        .write_all(format!("GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\n\r\n").as_bytes())
+        .ok()?;
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).ok()?;
+    let (head, body) = reply.split_once("\r\n\r\n")?;
+    if !head.contains(" 200") {
+        return None;
+    }
+    Some(body.to_string())
+}
+
+/// Task notifications from Windows or Linux: a review, Create output, tool, document or update that finished or
+/// failed. Shown only while GrepLens is not in front (inside the window, GrepLens shows its own message).
+fn watch_events(app: AppHandle) {
+    std::thread::spawn(move || {
+        use tauri_plugin_notification::NotificationExt;
+        let mut seen: Option<u64> = None;
+        loop {
+            std::thread::sleep(Duration::from_secs(3));
+            if EXITING.load(Ordering::SeqCst) {
+                return;
+            }
+            let path = format!("/api/events?after={}", seen.unwrap_or(0));
+            let Some(body) = backend_get(&path) else { continue };
+            let Ok(reply) = serde_json::from_str::<serde_json::Value>(&body) else { continue };
+            let last = reply["seq"].as_u64().unwrap_or(0);
+            let first_look = seen.is_none();
+            seen = Some(last);
+            if first_look || !reply["enabled"].as_bool().unwrap_or(true) || !reply["system"].as_bool().unwrap_or(true) {
+                continue; // nothing from before the app started; or notifications are switched off
+            }
+            let in_front = app
+                .get_webview_window("main")
+                .map(|w| w.is_focused().unwrap_or(false) && !w.is_minimized().unwrap_or(false))
+                .unwrap_or(false);
+            if in_front {
+                continue;
+            }
+            for event in reply["events"].as_array().cloned().unwrap_or_default() {
+                let title = event["title"].as_str().unwrap_or("GrepLens");
+                let body = event["body"].as_str().unwrap_or("");
+                let _ = app.notification().builder().title(format!("GrepLens: {title}")).body(body).show();
+            }
+        }
+    });
+}
+
 /// Linux: the web engine (WebKitGTK) reports a pen as a mouse, with no pressure or tilt. GTK itself knows which
 /// device moved (pen tip, eraser, touch screen or mouse), so GrepLens reads it here and tells the page whenever the
 /// device changes. The pen hovers before it touches, so the page knows it is a pen before the first stroke starts.
@@ -317,6 +370,7 @@ fn watch_pen(window: &tauri::WebviewWindow) {
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_notification::init())
         .setup(|app| {
             app.manage(Backend(Mutex::new(None)));
             let version = app.package_info().version.to_string();
@@ -338,6 +392,7 @@ fn main() {
             let window = app.get_webview_window("main").expect("main window");
             #[cfg(target_os = "linux")]
             watch_pen(&window);
+            watch_events(app.handle().clone());
             let app_handle = app.handle().clone();
             std::thread::spawn(move || {
                 // Wait for the back end. If it answers, open it; if it gives up or takes too long, show the page.

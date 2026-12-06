@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { BookmarkRibbon, Bookmark, BookmarksPanel, PdfMark } from "./Bookmarks";
 import { api, Doc, download, InkStroke, normalize, Note, Segment, Workspace } from "../api";
 import { useI18n } from "../i18n";
 import { DropMessage, DropOverlay, useFileDrop } from "../filedrop";
@@ -19,6 +20,7 @@ import { MindMapView, MindNode, Question, QuizView } from "./Tools";
 import { HelpButton } from "./Tour";
 import { ExportDialog } from "./PackageExport";
 import { showError, showNotice } from "./Feedback";
+import { NetBadge, openRequest } from "./Notify";
 import { TEXTBOX_STYLE, TextBox, textBoxRect } from "./TextBox";
 
 export type Selection = { page: number; rects: number[][]; quote: string; segment_id: string | null; start: number | null;
@@ -94,6 +96,8 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   const setView = (v: NotesView) => { setViewState(v); setDrawer(null); api.patch("/api/settings", { view: v }).catch(() => {}); };
   const [outline, setOutline] = useState<OutlineItem[] | null>(null);
   const [outlineOpen, setOutlineOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<"outline" | "bookmarks">("outline");
+  const [marks, setMarks] = useState<{ mine: Bookmark[]; pdf: PdfMark[] }>({ mine: [], pdf: [] });
   const [sectionRequest, setSectionRequest] = useState<{ segment_ids: string[]; title: string; ts: number } | null>(null);
   const [mindMap, setMindMap] = useState<MindNode | null>(null);
   const [quiz, setQuiz] = useState<Question[] | null>(null);
@@ -107,8 +111,15 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
 
   const loadWs = useCallback(() => api.get<Workspace & { documents: Doc[] }>(`/api/workspaces/${id}`).then((w) => {
     setWs(w); setDocs(w.documents);
-    setDocId((cur) => cur && w.documents.some((d) => d.id === cur) ? cur : w.documents[w.documents.length - 1]?.id ?? null);
+    const asked = openRequest.doc && w.documents.some((d) => d.id === openRequest.doc) ? openRequest.doc : null;
+    openRequest.doc = null; // a notification's Open: show that document
+    setDocId((cur) => asked ?? (cur && w.documents.some((d) => d.id === cur) ? cur : w.documents[w.documents.length - 1]?.id ?? null));
   }), [id]);
+  useEffect(() => {
+    const show = (e: Event) => { const d = (e as CustomEvent<string | null>).detail; if (d && docs.some((x) => x.id === d)) { openRequest.doc = null; setDocId(d); } };
+    window.addEventListener("gl-open-doc", show);
+    return () => window.removeEventListener("gl-open-doc", show);
+  }, [docs]);
   useEffect(() => { loadWs(); }, [loadWs]);
 
   // follow import progress until the document is ready
@@ -134,8 +145,14 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   const noteList = useMemo(() => notes.filter((n) => n.mark !== "redact"), [notes]);
   const redactCount = notes.length - noteList.length;
   const numbers = useMemo(() => Object.fromEntries(noteList.map((n, i) => [n.id, i + 1])), [noteList]);
+  const loadMarks = useCallback(async () => {
+    if (doc?.status === "ready") setMarks(await api.get<{ mine: Bookmark[]; pdf: PdfMark[] }>(`/api/documents/${doc.id}/bookmarks`));
+  }, [doc?.id, doc?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setMarks({ mine: [], pdf: [] }); loadMarks(); }, [loadMarks]);
+  const openBookmarks = () => { setDrawerTab("bookmarks"); setOutlineOpen(true); };
   const openOutline = async () => {
-    setOutlineOpen(!outlineOpen);
+    setDrawerTab("outline");
+    setOutlineOpen(!outlineOpen || drawerTab !== "outline");
     if (!outline && doc) setOutline(await api.get<OutlineItem[]>(`/api/documents/${doc.id}/outline`));
   };
   const clickMark = async (nid: string) => {
@@ -338,6 +355,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
       render={(nid: string) => { const n = noteList.find((x) => x.id === nid); return n ? railItem(n) : null; }} />) : undefined;
   const pdfOverlay = (page: number, h: number, w: number) => (
     <>
+      <BookmarkRibbon marks={marks.mine.filter((b) => b.page === page)} onOpen={openBookmarks} />
       {noteList.filter((n) => n.page === page && n.mark === "textbox" && n.rects?.length).map((n) => (
         <TextBox key={n.id} note={n} pageW={w} pageH={h} active={active === n.id} penOn={penOn} startEditing={newBox === n.id}
           onActive={(on) => { setActive(on ? n.id : null); if (!on && newBox === n.id) setNewBox(null); }} reload={loadNotes} />
@@ -472,6 +490,11 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                 {t("outline")}</button>
               {doc.kind === "pdf" && <span>{t("page")} <strong>{pageInfo[0]}</strong> / {pageInfo[1] || doc.pages}</span>}
               {doc.kind === "pdf" && !penOn && (
+                <button className={`btn ${outlineOpen && drawerTab === "bookmarks" ? "soft" : ""}`} onClick={openBookmarks} title={t("bmTitle")}>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" /></svg>
+                  {t("bmTitle")}{marks.mine.length ? ` (${marks.mine.length})` : ""}</button>
+              )}
+              {doc.kind === "pdf" && !penOn && (
                 <button className="btn" data-tour="pen" onClick={() => { setPenOn(true); setSel(null); }} title={t("penHint")}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>
                   {t("penTool")}</button>
@@ -529,9 +552,18 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
           {outlineOpen && doc?.status === "ready" && (
             <div className="outline-drawer" role="navigation" aria-label={t("outline")}>
               <div className="row" style={{ justifyContent: "space-between" }}>
-                <strong>{t("outline")}</strong>
+                <div className="seg" role="tablist">
+                  <button role="tab" aria-selected={drawerTab === "outline"} className={drawerTab === "outline" ? "on" : ""}
+                    onClick={() => { setDrawerTab("outline"); if (!outline && doc) api.get<OutlineItem[]>(`/api/documents/${doc.id}/outline`).then(setOutline); }}>{t("outline")}</button>
+                  {doc.kind === "pdf" && <button role="tab" aria-selected={drawerTab === "bookmarks"} className={drawerTab === "bookmarks" ? "on" : ""}
+                    onClick={() => setDrawerTab("bookmarks")}>{t("bmTitle")}</button>}
+                </div>
                 <button className="icon-btn" aria-label={t("close")} onClick={() => setOutlineOpen(false)}><IconClose /></button>
               </div>
+              {drawerTab === "bookmarks" && doc.kind === "pdf" ? (
+                <BookmarksPanel docId={doc.id} page={pageInfo[0] || 1} mine={marks.mine} pdf={marks.pdf} reload={loadMarks}
+                  jump={(p) => jumpToSegment(null, p)} />
+              ) : <>
               {!outline && <span className="muted small">…</span>}
               {outline?.length === 0 && <span className="muted small">{t("noOutline")}</span>}
               {outline?.map((o, i) => (
@@ -544,6 +576,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                       {t("summarizeShort")}</button>)}
                 </div>
               ))}
+              </>}
             </div>
           )}
           {!doc && <div className="card muted" style={{ maxWidth: 560, marginTop: 40 }}>{t("noDocuments")}</div>}
@@ -616,6 +649,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
           <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>EN</button>
           <button className={lang === "ar" ? "on" : ""} onClick={() => setLang("ar")}>عربي</button>
         </div>
+        <NetBadge />
         <HelpButton />
         <button className="icon-btn" aria-label={t("settings")} onClick={() => go({ name: "settings", back: { name: "workspace", id } })}><IconGear /></button>
       </header>

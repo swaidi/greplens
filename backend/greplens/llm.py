@@ -33,7 +33,9 @@ def chat(role: str, messages: list[dict], *, max_tokens: int = 900, temperature:
             "chat_template_kwargs": {"enable_thinking": False}}
     if json_mode:
         body["response_format"] = {"type": "json_object"}
-    resp = httpx.post(f"{base}/chat/completions", json=body, timeout=httpx.Timeout(900, connect=10))
+    with engine.busy(base):
+        resp = httpx.post(f"{base}/chat/completions", json=body, headers=engine.headers(base),
+                          timeout=httpx.Timeout(900, connect=10))
     resp.raise_for_status()
     payload = resp.json()
     _record_speed(role, payload.get("timings", {}).get("predicted_per_second"))
@@ -77,7 +79,9 @@ def embed(texts: list[str]) -> list[list[float]]:
     out: list[list[float]] = []
     for i in range(0, len(texts), 16):
         batch = [t[:6000] for t in texts[i:i + 16]]
-        resp = httpx.post(f"{base}/embeddings", json={"model": model, "input": batch}, timeout=600)
+        with engine.busy(base):
+            resp = httpx.post(f"{base}/embeddings", json={"model": model, "input": batch}, headers=engine.headers(base),
+                              timeout=600)
         resp.raise_for_status()
         out += [item["embedding"] for item in sorted(resp.json()["data"], key=lambda d: d["index"])]
     return out

@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from . import activity, bookmarks, events, network
 from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, penlog, profiles, problems, qa, skills, review, translate, updates
 from .config import API_PORT, load_settings, save_settings
 
@@ -38,6 +39,8 @@ async def lifespan(_app):
     except Exception:  # noqa: BLE001 - never block start-up
         pass
     instructions.init()
+    bookmarks.init()
+    engine.watch_idle()  # stop AI engines not used for the time set in Settings
     for doc in db.query("SELECT id FROM documents WHERE status NOT IN ('ready', 'error')"):
         ingest.enqueue(doc["id"])  # finish imports interrupted by closing the app
     review.resume_interrupted()
@@ -45,6 +48,7 @@ async def lifespan(_app):
     engine.stop()
 
 
+activity.install()  # every internet connection is logged, and refused while the Ethernet block is on
 mimetypes.add_type("text/javascript", ".mjs")  # pdf.js worker must be served as JavaScript
 
 app = FastAPI(title="GrepLens", version=__version__, lifespan=lifespan)
@@ -106,11 +110,76 @@ def get_settings():
 @app.patch("/api/settings")
 def patch_settings(body: dict):
     allowed = {"language", "engine", "threads", "update_check", "author", "setup_complete", "models_dir", "theme", "view", "pen_mode",
-               "tour_seen", "pen_as_touch", "pen_log", "pen_calibration"}
+               "tour_seen", "pen_as_touch", "pen_log", "pen_calibration", "notify", "notify_system", "notify_sound",
+               "block_on_ethernet", "engine_idle_minutes"}
     values = {k: v for k, v in body.items() if k in allowed}
+    if "engine_idle_minutes" in values:
+        try:
+            values["engine_idle_minutes"] = max(0, min(24 * 60, int(float(values["engine_idle_minutes"]))))
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Enter the minutes as a number.") from None
+    for key, words in (("block_on_ethernet", "Ethernet block"), ("engine_idle_minutes", "Stop idle AI engines after (minutes)"),
+                       ("update_check", "Automatic update check")):
+        if key in values and values[key] != load_settings().get(key):
+            activity.log("settings", f"{words} set to {values[key]}")
     if isinstance(values.get("models_dir"), str) and values["models_dir"].strip():
         values["models_dir"] = models.resolve_path(values["models_dir"].strip())
     return save_settings(values)
+
+
+# ------------------------------------------------------------------ notifications, activity log, network (0.3.2)
+@app.get("/api/events")
+def get_events(after: int = 0):
+    return events.after(after)
+
+
+@app.get("/api/activity")
+def get_activity(days: int = 30, kind: str = ""):
+    return {"entries": activity.entries(days, kind), "keep_days": activity.KEEP_DAYS}
+
+
+@app.get("/api/activity/export")
+def export_activity(days: int = 30):
+    import datetime
+    data = activity.as_text(activity.entries(days)).encode("utf-8")
+    return _download(data, f"greplens-activity-{datetime.date.today():%Y-%m-%d}.txt", "text/plain; charset=utf-8")
+
+
+@app.get("/api/network")
+def network_status():
+    return network.status()
+
+
+# ------------------------------------------------------------------ bookmarks (0.3.2)
+@app.get("/api/documents/{doc_id}/bookmarks")
+def list_bookmarks(doc_id: str):
+    doc = _must("documents", doc_id)
+    return {"mine": bookmarks.of_document(doc_id), "pdf": bookmarks.pdf_outline(doc)}
+
+
+@app.post("/api/bookmarks")
+def add_bookmark(body: dict):
+    doc = _must("documents", str(body.get("document_id", "")))
+    page = int(body.get("page") or 1)
+    if page < 1 or (doc.get("pages") and page > int(doc["pages"])):
+        raise HTTPException(400, "That page is not in the document.")
+    return bookmarks.add(doc["id"], page, body.get("y") or 0, str(body.get("title") or ""), str(body.get("color") or ""),
+                         str(body.get("label") or ""), body.get("id"))
+
+
+@app.patch("/api/bookmarks/{bookmark_id}")
+def edit_bookmark(bookmark_id: str, body: dict):
+    _must("bookmarks", bookmark_id)
+    values = {k: v for k, v in body.items() if k in ("title", "color", "label", "y")}
+    db.update("bookmarks", bookmark_id, values | {"updated": db.now()})
+    return db.get("bookmarks", bookmark_id)
+
+
+@app.delete("/api/bookmarks/{bookmark_id}")
+def delete_bookmark(bookmark_id: str):
+    row = _must("bookmarks", bookmark_id)
+    db.execute("DELETE FROM bookmarks WHERE id = ?", (bookmark_id,))
+    return row
 
 
 @app.post("/api/pen-log")
@@ -299,7 +368,7 @@ def delete_document(doc_id: str):
     doc = _must("documents", doc_id)
     from . import index
     index.delete_document(doc["workspace_id"], doc_id)
-    for table in ("segments", "notes", "findings", "reviews", "chats"):
+    for table in ("segments", "notes", "findings", "reviews", "chats", "bookmarks"):
         db.execute(f"DELETE FROM {table} WHERE document_id = ?", (doc_id,))
     db.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
     shutil.rmtree(ingest.doc_folder(doc_id), ignore_errors=True)
@@ -359,7 +428,8 @@ def create_note(body: NoteBody):
     error = ""
     if values.get("handwriting") and not values.get("handwriting_text"):
         values["handwriting_lang"] = values.get("handwriting_lang") or _hw_lang()
-        values["handwriting_text"], error = _read_handwriting(values["handwriting"], values["handwriting_lang"])
+        values["handwriting_text"], error = _read_handwriting(values["handwriting"], values["handwriting_lang"],
+                                                              (db.get("documents", values.get("document_id")) or {}).get("workspace_id"))
     return db.insert("notes", values) | ({"handwriting_error": error} if error else {})
 
 
@@ -367,12 +437,23 @@ def _hw_lang() -> str:
     return "ar" if load_settings().get("language") == "ar" else "en"
 
 
-def _read_handwriting(strokes: list, lang: str) -> tuple[str, str]:
-    """Read handwriting as text; a failure never blocks saving the note."""
+def _read_handwriting(strokes: list, lang: str, workspace_id: str | None = None) -> tuple[str, str]:
+    """Read handwriting as text: with Windows' own reader, or on Linux with the online AI when it is switched on
+    (never for a workspace kept on this computer). A failure never blocks saving the note."""
     try:
         return handwriting.recognize(strokes, lang), ""
     except Exception as exc:  # noqa: BLE001
-        return "", str(exc) or exc.__class__.__name__
+        error = str(exc) or exc.__class__.__name__
+    if sys.platform != "win32" and strokes:
+        try:
+            text = handwriting.recognize_online(strokes, lang, workspace_id)
+            if text is not None:
+                return text, ""
+        except Exception as exc:  # noqa: BLE001
+            return "", f"The online AI could not read the handwriting: {exc}"
+        error = ("Handwriting is read by Windows. On Linux it can be read by the online AI: switch the AI to online "
+                 "on the Home page (not available for workspaces kept on this computer).")
+    return "", error
 
 
 @app.patch("/api/notes/{note_id}")
@@ -387,7 +468,7 @@ def update_note(note_id: str, body: dict):
     if "handwriting" in values and "handwriting_text" not in values:  # new or changed handwriting: read it again
         lang = values.get("handwriting_lang") or note.get("handwriting_lang") or _hw_lang()
         values["handwriting_lang"] = lang
-        values["handwriting_text"], error = _read_handwriting(values["handwriting"], lang)
+        values["handwriting_text"], error = _read_handwriting(values["handwriting"], lang, note.get("workspace_id"))
     db.update("notes", note_id, values | {"updated": db.now()})
     return db.get("notes", note_id) | ({"handwriting_error": error} if error else {})
 
@@ -428,7 +509,7 @@ def read_handwriting(note_id: str, body: dict):
     """Read a note's handwriting again, for example in the other language."""
     note = _must("notes", note_id)
     lang = str(body.get("lang") or note.get("handwriting_lang") or _hw_lang())
-    text, error = _read_handwriting(note.get("handwriting") or [], lang)
+    text, error = _read_handwriting(note.get("handwriting") or [], lang, note.get("workspace_id"))
     if error:
         raise HTTPException(422, error)
     db.update("notes", note_id, {"handwriting_text": text, "handwriting_lang": lang, "updated": db.now()})

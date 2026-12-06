@@ -88,6 +88,8 @@ def _run() -> None:
             message = {"GL-PDF-02": problems.PROTECTED, "GL-PDF-01": problems.PASSWORD}.get(code, str(exc))
             problems.record(code, message)
             _set(doc_id, "error", 0, f"{code}: {message}")
+            from . import events
+            events.for_document(doc_id, f"Document could not be read ({code})", ok=False, panel="doc")
 
 
 def process(doc_id: str) -> None:
@@ -126,6 +128,8 @@ def process(doc_id: str) -> None:
     if doc.get("revision_of"):
         carry_over_notes(doc["revision_of"], doc_id)
     _set(doc_id, "ready", 1.0, "")
+    from . import events
+    events.for_document(doc_id, "Document ready", panel="doc")
 
 
 def carry_over_notes(old_id: str, new_id: str) -> int:

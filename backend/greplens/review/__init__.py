@@ -379,6 +379,9 @@ def _missing_articles(state: ReviewState, segments: list[dict]) -> None:
 def finalize(state: ReviewState) -> ReviewState:
     db.update("reviews", state["review_id"], {"status": "done", "message": "Review complete", "updated": db.now()})
     engine.stop("review")  # free the memory used by the larger review model
+    from .. import events
+    count = len(db.query("SELECT id FROM findings WHERE review_id = ?", (state["review_id"],)))
+    events.for_document(state["document_id"], "Review complete", f"{count} finding{'s' if count != 1 else ''}", panel="review")
     return {}
 
 
@@ -424,6 +427,9 @@ def _launch(review_id: str, document_id: str) -> None:
         except Exception as exc:
             traceback.print_exc()
             db.update("reviews", review_id, {"status": "error", "message": str(exc)})
+            from .. import events, problems
+            problems.record("GL-JOB-01", f"review: {exc}")
+            events.for_document(document_id, "Review stopped (GL-JOB-01)", str(exc)[:120], ok=False, panel="review")
     threading.Thread(target=run, daemon=True, name=f"review-{review_id[:6]}").start()
 
 

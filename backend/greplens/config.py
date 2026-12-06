@@ -75,6 +75,11 @@ DEFAULTS = {
     "theme": "system",            # system | light | dark
     "pen_mode": "draw",           # what a pen does on a PDF page: draw | highlight | select
     "pen_as_touch": False,        # some tablets report the pen tip as a finger: draw with one touch, scroll with two
+    "notify": True,               # notifications when a task finishes or fails (0.3.2)
+    "notify_system": True,        # also as a Windows or Linux notification
+    "notify_sound": False,
+    "block_on_ethernet": False,   # no internet connections while an Ethernet cable is connected
+    "engine_idle_minutes": 10,    # stop an AI engine after this many minutes without use (0 = never)
     "pen_log": False,             # record pen positions per stroke in logs/pen.log (numbers only), to trace an offset
     "view": "split",              # split | margin | page: where notes are shown beside the document
     "tour_seen": False,           # the welcome tour has been shown (it can be replayed from the ? button)

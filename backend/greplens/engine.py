@@ -24,6 +24,9 @@ from .config import data_dir, load_settings, resources_dir, save_settings
 PORTS = {"fast": 8711, "review": 8712, "embed": 8713}
 OLLAMA_URL = "http://127.0.0.1:11434"
 _procs: dict[str, subprocess.Popen] = {}
+_keys: dict[int, str] = {}        # port -> the private key of the engine on it (new on every start)
+_last_used: dict[str, float] = {}  # role -> when it was last asked something
+_busy: dict[str, int] = {}         # role -> requests in progress (an engine is never stopped while busy)
 _lock = threading.Lock()
 _job = None  # Windows job object: engine processes end automatically when the back end ends
 
@@ -138,10 +141,66 @@ def endpoint(role: str) -> tuple[str, str]:
         proc = _procs.get(real_role)
         if proc is None or proc.poll() is not None or not _alive(port):
             _start(real_role, model["path"], port)
+    _last_used[real_role] = time.time()
     return f"http://127.0.0.1:{port}/v1", os.path.basename(model["path"])
 
 
-def _start(role: str, model_path: str, port: int) -> None:
+def headers(base: str) -> dict:
+    """The private key for a local engine: only GrepLens can use it (a web page in a browser cannot)."""
+    try:
+        port = int(base.split(":")[2].split("/")[0])
+    except (IndexError, ValueError):
+        return {}
+    key = _keys.get(port)
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+class busy:
+    """Marks an engine as in use for the length of a request, so the idle stop never interrupts it."""
+
+    def __init__(self, base: str):
+        self.role = next((r for r, p in PORTS.items() if f":{p}/" in base), None)
+
+    def __enter__(self):
+        if self.role:
+            _busy[self.role] = _busy.get(self.role, 0) + 1
+        return self
+
+    def __exit__(self, *exc):
+        if self.role:
+            _busy[self.role] = max(0, _busy.get(self.role, 1) - 1)
+            _last_used[self.role] = time.time()
+
+
+def stop_idle() -> list[str]:
+    """Stop engines not used for the time set in Settings (0 = never). Returns the roles stopped."""
+    minutes = float(load_settings().get("engine_idle_minutes", 10) or 0)
+    if minutes <= 0:
+        return []
+    stopped = []
+    for role, proc in list(_procs.items()):
+        if proc.poll() is None and not _busy.get(role) and time.time() - _last_used.get(role, time.time()) > minutes * 60:
+            stop(role)
+            stopped.append(role)
+    if stopped:
+        from . import activity
+        activity.log("engine", f"Stopped the idle AI engine ({', '.join(stopped)}) after {minutes:g} minutes without use")
+    return stopped
+
+
+def watch_idle() -> None:
+    """Background check, every 30 seconds."""
+    def loop():
+        while True:
+            time.sleep(30)
+            try:
+                stop_idle()
+            except Exception:  # noqa: BLE001 - the check must never stop the back end
+                pass
+    threading.Thread(target=loop, daemon=True, name="engine-idle").start()
+
+
+def _start(role: str, model_path: str, port: int, no_slots: bool = True) -> None:
     binary = server_binary()
     if not binary:
         raise EngineError("The AI engine (llama-server) was not found in the app folder.")
@@ -149,7 +208,10 @@ def _start(role: str, model_path: str, port: int) -> None:
     model_path = resolve_path(model_path)  # a full path, whatever folder the back end runs from
     if not os.path.isfile(model_path):
         raise EngineError(f"Model file not found: {model_path}")
-    args = [binary, "-m", model_path, "--host", "127.0.0.1", "--port", str(port), "-t", str(threads())]
+    import secrets
+    key = secrets.token_urlsafe(24)  # a new private key on every start; only this back end knows it
+    args = [binary, "-m", model_path, "--host", "127.0.0.1", "--port", str(port), "-t", str(threads()),
+            "--api-key", key] + (["--no-slots"] if no_slots else [])  # no status page that could show recent text
     if role == "embed":
         args += ["--embedding", "--pooling", "cls", "-c", "8192", "-b", "8192", "-ub", "8192"]
     else:
@@ -162,13 +224,24 @@ def _start(role: str, model_path: str, port: int) -> None:
         env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [os.path.dirname(binary), env.get("LD_LIBRARY_PATH", "")]))
     _procs[role] = subprocess.Popen(args, stdout=log, stderr=log, creationflags=flags, env=env)
     _tie_to_backend(_procs[role])
+    _keys[port] = key
+    _last_used[role] = time.time()
+    from . import activity
+    activity.log("engine", f"Started the AI engine ({role}): {os.path.basename(model_path)}, 127.0.0.1:{port}, "
+                 "reachable from this computer only, with a private key", program=os.path.basename(binary), pid=_procs[role].pid)
     deadline = time.time() + 300
     while time.time() < deadline:
         if _procs[role].poll() is not None:
+            try:  # an older engine that does not know an option: start it again without that option
+                tail = (data_dir() / "logs" / f"engine-{role}.log").read_text("utf-8", "replace")[-3000:]
+            except OSError:
+                tail = ""
+            if "--no-slots" in tail and ("invalid" in tail or "unknown" in tail or "error" in tail):
+                return _start(role, model_path, port, no_slots=False)
             if "engine-arm64" in binary and not _arm_failed():
                 # the native ARM engine could not start here: use the standard engine from now on
                 save_settings({"arm64_engine_failed": True})
-                return _start(role, model_path, port)
+                return _start(role, model_path, port, no_slots)
             raise EngineError(f"The AI engine stopped while loading the {role} model. See logs/engine-{role}.log.")
         if _alive(port):
             return
@@ -180,6 +253,8 @@ def stop(role: str | None = None) -> None:
     for name in ([role] if role else list(_procs)):
         proc = _procs.pop(name, None)
         if proc and proc.poll() is None:
+            from . import activity
+            activity.log("engine", f"Stopped the AI engine ({name})", pid=proc.pid)
             proc.terminate()
             try:
                 proc.wait(10)
