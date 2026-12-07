@@ -28,10 +28,10 @@ export default function AssistantPanel(props: Props) {
     <aside className={props.className ?? "assist-pane"} aria-label="Assistant">
       <div className="tabs" role="tablist">
         {props.notesTab && <button role="tab" aria-selected={tab === "notes"} className={tab === "notes" ? "on" : ""} onClick={() => setTab("notes")}>{t("notes")}</button>}
-        <button role="tab" aria-selected={tab === "ask"} className={tab === "ask" ? "on" : ""} onClick={() => setTab("ask")}>{t("ask")}</button>
-        <button role="tab" aria-selected={tab === "review"} className={tab === "review" ? "on" : ""} onClick={() => setTab("review")}>{t("review")}</button>
-        <button role="tab" aria-selected={tab === "tools"} className={tab === "tools" ? "on" : ""} onClick={() => setTab("tools")}>{t("tools")}</button>
-        <button role="tab" aria-selected={tab === "create"} className={tab === "create" ? "on" : ""} onClick={() => setTab("create")}>{t("createTab")}</button>
+        <button role="tab" data-tip="ask" aria-selected={tab === "ask"} className={tab === "ask" ? "on" : ""} onClick={() => setTab("ask")}>{t("ask")}</button>
+        <button role="tab" data-tip="tab-review" aria-selected={tab === "review"} className={tab === "review" ? "on" : ""} onClick={() => setTab("review")}>{t("review")}</button>
+        <button role="tab" data-tip="tab-tools" aria-selected={tab === "tools"} className={tab === "tools" ? "on" : ""} onClick={() => setTab("tools")}>{t("tools")}</button>
+        <button role="tab" data-tip="tab-create" aria-selected={tab === "create"} className={tab === "create" ? "on" : ""} onClick={() => setTab("create")}>{t("createTab")}</button>
       </div>
       {tab === "notes" && props.notesTab ? props.notesTab
         : tab === "create" ? (props.workspace ? <CreatePanel workspace={props.workspace} onJumpDoc={props.onJumpDoc} /> : null)

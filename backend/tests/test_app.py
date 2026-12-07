@@ -1003,3 +1003,32 @@ def test_engine_key_and_idle_stop(client):
     client.patch("/api/settings", json={"engine_idle_minutes": 20})
     assert engine.stop_idle() == ["fast"] and not proc.running
     client.patch("/api/settings", json={"engine_idle_minutes": 10})
+
+
+def test_remove_one_document(client, workspace, pdf_doc):
+    other = client.post(f"/api/workspaces/{workspace['id']}/documents",
+                        files={"file": ("other.txt", b"Article 1. Scope of works.")}).json()
+    client.post("/api/bookmarks", json={"document_id": pdf_doc["id"], "page": 1, "title": "Start"})
+    counts = client.get(f"/api/documents/{pdf_doc['id']}/removal").json()
+    assert counts["bookmarks"] == 1 and set(counts) == {"notes", "textboxes", "findings", "bookmarks", "chats", "results"}
+    assert client.delete(f"/api/documents/{pdf_doc['id']}").json()["ok"]
+    names = [d["filename"] for d in client.get(f"/api/workspaces/{workspace['id']}").json()["documents"]]
+    assert "other.txt" in names and pdf_doc["filename"] not in names
+    assert client.get(f"/api/documents/{pdf_doc['id']}/bookmarks").status_code == 404
+    texts = [e["text"] for e in client.get("/api/activity").json()["entries"]]
+    assert any(t.startswith("Removed a document from a workspace") for t in texts)
+    assert other["id"]
+
+
+def test_model_list_fetched_once(monkeypatch):
+    from greplens import models
+    calls = []
+
+    class Reply:
+        def json(self): return [{"id": "x", "repo": "r"}]
+
+    monkeypatch.setattr(models.httpx, "get", lambda *a, **k: calls.append(1) or Reply())
+    monkeypatch.setattr(models, "_remote", (0.0, None))
+    for _ in range(6):
+        assert models.manifest()[0]["id"] == "x"
+    assert len(calls) == 1

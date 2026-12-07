@@ -6,6 +6,7 @@ import Home from "./components/Home";
 import Tour from "./components/Tour";
 import { FeedbackHost } from "./components/Feedback";
 import { NotifyHost } from "./components/Notify";
+import { TipHost } from "./components/Tips";
 // loaded when first opened, so the start screen appears sooner
 const Setup = lazy(() => import("./components/Setup"));
 const Settings = lazy(() => import("./components/Settings"));
@@ -49,6 +50,7 @@ export default function App() {
       <Tour firstRun={!tourSeen && view.name === "home"} onSeen={() => setTourSeen(true)} />
       <FeedbackHost />
       {view.name !== "setup" && <NotifyHost go={setView} />}
+      <TipHost />
     </I18n.Provider>
   );
 }

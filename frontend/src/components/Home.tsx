@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { TipsButton } from "./Tips";
 import { NetBadge } from "./Notify";
 import { api, appVersion, Profile, Workspace } from "../api";
 import { useI18n } from "../i18n";
@@ -133,8 +134,9 @@ export default function Home({ go }: { go: (v: View) => void }) {
         <span className="grow" />
         <button className="btn" data-tour="pen-test" onClick={() => setPenTest(true)}>{t("penTest")}</button>
         <NetBadge />
+        <TipsButton />
         <HelpButton />
-        <button className="icon-btn" aria-label={t("settings")} onClick={() => go({ name: "settings" })}><IconGear /></button>
+        <button className="icon-btn" data-tip="settings" aria-label={t("settings")} onClick={() => go({ name: "settings" })}><IconGear /></button>
       </header>
       <OnlineProblem />
       <UpdateBanner />
@@ -152,7 +154,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
         <div className="row wrap" style={{ justifyContent: "space-between", gap: 10 }}>
           <HomeAiSwitch />
           {items.length > 0 && (!selecting
-            ? <button className="btn" onClick={() => { setSelecting(true); setSelected([]); }}>{t("selectWorkspaces")}</button>
+            ? <button className="btn" data-tip="select" onClick={() => { setSelecting(true); setSelected([]); }}>{t("selectWorkspaces")}</button>
             : <span className="row wrap">
                 <span className="muted small">{t("nSelected", { n: String(selected.length) })}</span>
                 <button className="btn" onClick={() => setSelected(selected.length === items.length ? [] : items.map((w) => w.id))}>

@@ -40,14 +40,26 @@ _pause = threading.Event()
 _thread: threading.Thread | None = None
 
 
+_remote: tuple[float, list[dict] | None] = (0.0, None)  # when the list was last asked for, and what came back
+REFRESH = 24 * 3600
+
+
 def manifest() -> list[dict]:
+    """The recommended models: the list from the repository, fetched at most once a day (else the built-in list)."""
+    global _remote
+    import time
+    if time.time() - _remote[0] < REFRESH:
+        return _remote[1] or MANIFEST
+    remote = None
     try:
-        remote = httpx.get(REMOTE_MANIFEST, timeout=5).json()
-        if isinstance(remote, list) and all("id" in m and "repo" in m for m in remote):
-            return remote
+        got = httpx.get(REMOTE_MANIFEST, timeout=5).json()
+        if isinstance(got, list) and all("id" in m and "repo" in m for m in got):
+            remote = got
     except Exception:
         pass
-    return MANIFEST
+    # a failed fetch is tried again after an hour, not on every call
+    _remote = (time.time() - (REFRESH - 3600 if remote is None else 0), remote)
+    return remote or MANIFEST
 
 
 def by_id(model_id: str) -> dict | None:
