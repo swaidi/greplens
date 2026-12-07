@@ -233,7 +233,9 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   const [barHidden, setBarHidden] = useState(false);
   useEffect(() => {
     const el = docPaneRef.current;
+    setBarHidden(false);
     if (!el) return;
+    el.scrollTop = 0; // another document starts at its first page (the old scroll position would land on blank space)
     let last = el.scrollTop;
     const onScroll = () => {
       const top = el.scrollTop, delta = top - last;
@@ -594,7 +596,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
             </div>
           )}
           {doc?.status === "ready" && doc.kind === "pdf" && (
-            <PdfView url={`/api/documents/${doc.id}/file`} notes={notes} numbers={numbers} activeNote={active} jump={jump}
+            <PdfView key={doc.id} url={`/api/documents/${doc.id}/file`} notes={notes} numbers={numbers} activeNote={active} jump={jump}
               onSelect={handleSelect} onNoteClick={clickMark} onPage={onPage}
               onContext={(s, x, y) => { setSel(s); setMenu({ x, y }); }}
               pen={{ on: penOn, color: penColor, width: 2.5, pending, add: addStroke, erase: eraseInk, mode: penMode, highlightColor: color,
@@ -602,7 +604,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
               reserve={view === "margin" ? 330 : 0} renderMargin={pdfMargin} renderOverlay={pdfOverlay} />
           )}
           {doc?.status === "ready" && doc.kind !== "pdf" && (
-            <TextView segments={segments} notes={notes} numbers={numbers} activeNote={active} jump={jump}
+            <TextView key={doc.id} segments={segments} notes={notes} numbers={numbers} activeNote={active} jump={jump}
               onSelect={handleSelect} onNoteClick={clickMark}
               onContext={(s, x, y) => { setSel(s); setMenu({ x, y }); }} renderMargin={textMargin} renderOverlay={textOverlay} />
           )}
