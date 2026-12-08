@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .lazy import pymupdf
 
-from .config import resources_dir
+from .config import plain_path, resources_dir
 
 MIN_TEXT_CHARS = 25
 MAX_RENDER_PIXELS = 60_000_000
@@ -75,7 +75,7 @@ def _ocr_bytes(page, angle: int, dpi: int, tessdata: str) -> bytes:
     matrix = pymupdf.Matrix(dpi / 72, dpi / 72).prerotate(angle)
     pixmap = page.get_pixmap(matrix=matrix)
     pixmap.set_dpi(dpi, dpi)
-    return pixmap.pdfocr_tobytes(compress=True, language=OCR_LANG, tessdata=tessdata)
+    return pixmap.pdfocr_tobytes(compress=True, language=OCR_LANG, tessdata=plain_path(tessdata))
 
 
 def _strip_images(page) -> None:

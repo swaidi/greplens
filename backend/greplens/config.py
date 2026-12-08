@@ -53,10 +53,20 @@ def system_env() -> dict:
     return env
 
 
+def plain_path(path: str) -> str:
+    r"""A Windows path without the \\?\ prefix the desktop shell adds. With that prefix Windows takes "/" literally,
+    so programs that build file names with "/" (the OCR engine, Tesseract) cannot find their files."""
+    if path.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + path[8:]
+    if path.startswith("\\\\?\\"):
+        return path[4:]
+    return path
+
+
 def resources_dir() -> Path:
     """Folder holding the AI engine and OCR language data (set by the desktop shell)."""
     if os.environ.get("GREPLENS_RESOURCES"):
-        return Path(os.environ["GREPLENS_RESOURCES"])
+        return Path(plain_path(os.environ["GREPLENS_RESOURCES"]))
     if getattr(sys, "frozen", False):  # the back end folder sits inside the resources: <resources>/backend/greplens-backend
         exe_dir = Path(sys.executable).resolve().parent
         if (exe_dir.parent / "engine").is_dir():
