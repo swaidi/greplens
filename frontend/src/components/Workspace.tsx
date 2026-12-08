@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { TipsButton } from "./Tips";
 import { BookmarkRibbon, Bookmark, BookmarksPanel, PdfMark } from "./Bookmarks";
 import { api, Doc, download, InkStroke, normalize, Note, Segment, Workspace } from "../api";
 import { useI18n } from "../i18n";
@@ -57,6 +58,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   const [search, setSearch] = useState("");
   const [hits, setHits] = useState<{ q: string; list: Segment[]; i: number }>({ q: "", list: [], i: 0 });
   const [docMenu, setDocMenu] = useState(false);
+  const [removing, setRemoving] = useState<{ doc: Doc; counts: Record<string, number> } | null>(null);
   const [penOn, setPenOn] = useState(false);
   const [penColor, setPenColor] = useState("#D92D20");
   const [pending, setPendingRaw] = useState<Record<number, InkStroke[]>>({});
@@ -233,7 +235,9 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   const [barHidden, setBarHidden] = useState(false);
   useEffect(() => {
     const el = docPaneRef.current;
+    setBarHidden(false);
     if (!el) return;
+    el.scrollTop = 0; // another document starts at its first page (the old scroll position would land on blank space)
     let last = el.scrollTop;
     const onScroll = () => {
       const top = el.scrollTop, delta = top - last;
@@ -485,12 +489,12 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
           )}
           {doc?.status === "ready" && (
             <div className={`doc-toolbar ${barHidden && !outlineOpen ? (penOn ? "mini" : "hidden") : ""}`} aria-hidden={barHidden && !penOn && !outlineOpen}>
-              <button className={`btn ${outlineOpen ? "soft" : ""}`} aria-expanded={outlineOpen} onClick={openOutline}>
+              <button data-tip="outline" className={`btn ${outlineOpen ? "soft" : ""}`} aria-expanded={outlineOpen} onClick={openOutline}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
                 {t("outline")}</button>
               {doc.kind === "pdf" && <span>{t("page")} <strong>{pageInfo[0]}</strong> / {pageInfo[1] || doc.pages}</span>}
               {doc.kind === "pdf" && !penOn && (
-                <button className={`btn ${outlineOpen && drawerTab === "bookmarks" ? "soft" : ""}`} onClick={openBookmarks} title={t("bmTitle")}>
+                <button data-tip="bookmarks" className={`btn ${outlineOpen && drawerTab === "bookmarks" ? "soft" : ""}`} onClick={openBookmarks} title={t("bmTitle")}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" /></svg>
                   {t("bmTitle")}{marks.mine.length ? ` (${marks.mine.length})` : ""}</button>
               )}
@@ -500,7 +504,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                   {t("penTool")}</button>
               )}
               {doc.kind === "pdf" && !penOn && (
-                <button className={`btn ${placingBox ? "soft" : ""}`} onClick={() => { setPlacingBox(!placingBox); setPlacing(false); }} title={t("tbPlace")}>
+                <button data-tip="textbox" className={`btn ${placingBox ? "soft" : ""}`} onClick={() => { setPlacingBox(!placingBox); setPlacing(false); }} title={t("tbPlace")}>
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M4 7V4h16v3M9 20h6M12 4v16" /></svg>
                   {t("tbAdd")}</button>
               )}
@@ -594,7 +598,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
             </div>
           )}
           {doc?.status === "ready" && doc.kind === "pdf" && (
-            <PdfView url={`/api/documents/${doc.id}/file`} notes={notes} numbers={numbers} activeNote={active} jump={jump}
+            <PdfView key={doc.id} url={`/api/documents/${doc.id}/file`} notes={notes} numbers={numbers} activeNote={active} jump={jump}
               onSelect={handleSelect} onNoteClick={clickMark} onPage={onPage}
               onContext={(s, x, y) => { setSel(s); setMenu({ x, y }); }}
               pen={{ on: penOn, color: penColor, width: 2.5, pending, add: addStroke, erase: eraseInk, mode: penMode, highlightColor: color,
@@ -602,7 +606,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
               reserve={view === "margin" ? 330 : 0} renderMargin={pdfMargin} renderOverlay={pdfOverlay} />
           )}
           {doc?.status === "ready" && doc.kind !== "pdf" && (
-            <TextView segments={segments} notes={notes} numbers={numbers} activeNote={active} jump={jump}
+            <TextView key={doc.id} segments={segments} notes={notes} numbers={numbers} activeNote={active} jump={jump}
               onSelect={handleSelect} onNoteClick={clickMark}
               onContext={(s, x, y) => { setSel(s); setMenu({ x, y }); }} renderMargin={textMargin} renderOverlay={textOverlay} />
           )}
@@ -629,7 +633,21 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
             <IconDoc />{doc?.filename ?? t("noDocuments").split(".")[0]}<IconChevron /></button>
           {docMenu && (
             <div className="ctx-menu" style={{ position: "absolute", top: 40, insetInlineStart: 0 }}>
-              {docs.map((d) => <button key={d.id} onClick={() => setDocId(d.id)}>{d.filename}{d.revision_of ? " ·  rev." : ""}</button>)}
+              {docs.map((d) => (
+                <div key={d.id} className="doc-menu-row">
+                  <button className="grow" onClick={() => setDocId(d.id)}>{d.filename}{d.revision_of ? " ·  rev." : ""}</button>
+                  {docs.length > 1 && (
+                    <button className="doc-menu-del" aria-label={`${t("rmDoc")}: ${d.filename}`} title={t("rmDoc")}
+                      onClick={async (e) => {
+                        e.stopPropagation(); setDocMenu(false);
+                        const counts = await api.get<Record<string, number>>(`/api/documents/${d.id}/removal`);
+                        setRemoving({ doc: d, counts });
+                      }}>
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" /></svg>
+                    </button>
+                  )}
+                </div>
+              ))}
             </div>
           )}
         </div>
@@ -638,22 +656,44 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
         <input ref={revRef} type="file" hidden accept={DOC_TYPES}
           onChange={(e) => { const f = e.target.files?.[0]; if (f && doc) upload(f, doc.id); e.target.value = ""; }} />
         <button className="btn" data-tour="add-doc" title={t("dropOrPick")} onClick={() => fileRef.current?.click()}><IconPlus />{t("addDocument")}</button>
-        <button className="btn" onClick={() => setShowInstructions(true)} title={t("instructionsHint")}>{t("instructionsBtn")}</button>
+        <button className="btn" data-tip="instructions" onClick={() => setShowInstructions(true)} title={t("instructionsHint")}>{t("instructionsBtn")}</button>
         {doc && <button className={`btn ${revDrop.active ? "drop-active" : ""}`} data-tour="add-rev" title={t("dropRevision")}
           onClick={() => revRef.current?.click()} {...revDrop.props}>{t("addRevision")}</button>}
         <span className="grow" />
         {doc && <button className="btn" data-tour="export" onClick={() => download(`/api/documents/${doc.id}/export.docx`)}><IconDownload />{t("exportWord")}</button>}
-        <button className="btn" onClick={() => setSharing(true)}><IconShare />{t("sharePkg")}</button>
+        <button className="btn" data-tip="share" onClick={() => setSharing(true)}><IconShare />{t("sharePkg")}</button>
         {sharing && <ExportDialog ids={[id]} names={[ws?.name ?? ""]} onClose={() => setSharing(false)} />}
-        <div className="seg" role="group" aria-label={t("language")}>
+        <div className="seg" role="group" data-tip="language" aria-label={t("language")}>
           <button className={lang === "en" ? "on" : ""} onClick={() => setLang("en")}>EN</button>
           <button className={lang === "ar" ? "on" : ""} onClick={() => setLang("ar")}>عربي</button>
         </div>
         <NetBadge />
+        <TipsButton />
         <HelpButton />
-        <button className="icon-btn" aria-label={t("settings")} onClick={() => go({ name: "settings", back: { name: "workspace", id } })}><IconGear /></button>
+        <button className="icon-btn" data-tip="settings" aria-label={t("settings")} onClick={() => go({ name: "settings", back: { name: "workspace", id } })}><IconGear /></button>
       </header>
       <OnlineProblem />
+      {removing && (
+        <div className="tour-back" onClick={() => setRemoving(null)}>
+          <div className="modal col" role="alertdialog" style={{ maxWidth: 480, gap: 10 }} onClick={(e) => e.stopPropagation()}>
+            <h2 style={{ fontSize: 18, margin: 0 }}>{t("rmTitle", { name: removing.doc.filename })}</h2>
+            {Object.values(removing.counts).some(Boolean)
+              ? <><span>{t("rmWith")}</span><span className="muted">{t("rmCounts", removing.counts)}</span></>
+              : <span className="muted">{t("rmNothing")}</span>}
+            <span className="small">{t("rmKeep")}</span>
+            <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
+              <button className="btn" autoFocus onClick={() => setRemoving(null)}>{t("cancel")}</button>
+              <button className="btn danger" onClick={async () => {
+                const gone = removing.doc.id;
+                setRemoving(null);
+                await api.del(`/api/documents/${gone}`);
+                if (docId === gone) setDocId(docs.find((d) => d.id !== gone)?.id ?? null);
+                await loadWs(); await loadNotes();
+              }}>{t("rmDoc")}</button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className={`ws-main view-${view}${compact ? " compact" : ""}`}>
         {compact && view === "split" ? (

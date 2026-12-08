@@ -518,3 +518,13 @@ html[data-theme="dark"] .ai-diff del { background: #5A2320; color: #FFD9D5; }
 .bm-label { font-size: 11px; padding: 1px 6px; }
 .bm-ribbon { position: absolute; top: -2px; inset-inline-end: 18px; z-index: 7; width: 16px; height: 26px; border: 0; padding: 0; cursor: pointer;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 75%, 0 100%); box-shadow: none; }
+
+/* hover guidance */
+.tip-box { position: fixed; z-index: 900; transform: translate(-50%, -100%); max-width: 280px; padding: 8px 10px; border-radius: 8px;
+  background: #17202B; color: #fff; font-size: 12.5px; line-height: 1.45; box-shadow: 0 6px 18px rgba(16, 24, 40, .25); pointer-events: none; }
+.tip-box.below { transform: translate(-50%, 0); }
+.tips-btn.on { color: #B54708; }
+.doc-menu-row { display: flex; align-items: stretch; }
+.doc-menu-row > .grow { text-align: start; }
+.ctx-menu .doc-menu-del { flex: 0 0 auto; width: 34px; display: flex; align-items: center; justify-content: center; color: var(--text2); }
+.ctx-menu .doc-menu-del:hover { color: #D92D20; background: #FDE3E1; }

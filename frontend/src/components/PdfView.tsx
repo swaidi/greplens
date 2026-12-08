@@ -284,7 +284,9 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
 
   useEffect(() => {
     // pages far from view give their memory back (a long PDF no longer keeps every page drawn)
-    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting), { rootMargin: "1500px 0px" });
+    // measured against the scrolling pane, so pages just above and below are drawn before they come into view
+    const io = new IntersectionObserver(([e]) => setVisible(e.isIntersecting),
+      { root: ref.current?.closest(".doc-pane, .split-pane") ?? null, rootMargin: "1500px 0px" });
     if (ref.current) io.observe(ref.current);
     return () => io.disconnect();
   }, []);

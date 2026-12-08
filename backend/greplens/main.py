@@ -111,7 +111,7 @@ def get_settings():
 def patch_settings(body: dict):
     allowed = {"language", "engine", "threads", "update_check", "author", "setup_complete", "models_dir", "theme", "view", "pen_mode",
                "tour_seen", "pen_as_touch", "pen_log", "pen_calibration", "notify", "notify_system", "notify_sound",
-               "block_on_ethernet", "engine_idle_minutes"}
+               "block_on_ethernet", "engine_idle_minutes", "tips"}
     values = {k: v for k, v in body.items() if k in allowed}
     if "engine_idle_minutes" in values:
         try:
@@ -368,11 +368,26 @@ def delete_document(doc_id: str):
     doc = _must("documents", doc_id)
     from . import index
     index.delete_document(doc["workspace_id"], doc_id)
-    for table in ("segments", "notes", "findings", "reviews", "chats", "bookmarks"):
+    for table in ("segments", "notes", "findings", "reviews", "chats", "bookmarks", "jobs"):
         db.execute(f"DELETE FROM {table} WHERE document_id = ?", (doc_id,))
+    db.execute("UPDATE documents SET revision_of = NULL WHERE revision_of = ?", (doc_id,))  # a newer revision stays
     db.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
     shutil.rmtree(ingest.doc_folder(doc_id), ignore_errors=True)
+    activity.log("file", f"Removed a document from a workspace: {doc['filename']} (GrepLens's own copy; the original file is not touched)")
     return {"ok": True}
+
+
+@app.get("/api/documents/{doc_id}/removal")
+def document_removal(doc_id: str):
+    """What removing a document takes with it, for the confirmation."""
+    _must("documents", doc_id)
+    count = lambda sql: db.query(sql, (doc_id,))[0]["n"]  # noqa: E731
+    return {"notes": count("SELECT COUNT(*) AS n FROM notes WHERE document_id = ? AND mark IS NOT 'textbox'"),
+            "textboxes": count("SELECT COUNT(*) AS n FROM notes WHERE document_id = ? AND mark = 'textbox'"),
+            "findings": count("SELECT COUNT(*) AS n FROM findings WHERE document_id = ?"),
+            "bookmarks": count("SELECT COUNT(*) AS n FROM bookmarks WHERE document_id = ?"),
+            "chats": count("SELECT COUNT(*) AS n FROM chats WHERE document_id = ?"),
+            "results": count("SELECT COUNT(*) AS n FROM jobs WHERE document_id = ? AND status = 'done'")}
 
 
 @app.get("/api/documents/{doc_id}/file")

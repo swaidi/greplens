@@ -62,8 +62,8 @@ export default function NotesPanel({ notes, numbers, active, onActive, onJump, r
   return (
     <aside data-tour="notes" className={className ?? "notes-pane"} aria-label={t("notes")}>
       <div className="row" style={{ justifyContent: "space-between" }}>
-        <h3 style={{ fontSize: 15 }}>{t("notes")} <span className="muted" style={{ fontWeight: 500 }}>· {shown.length}</span></h3>
-        {onAdd && <button className="icon-btn" aria-label={t("pageNote")} title={t("pageNote")}
+        <h3 data-tip="notes" style={{ fontSize: 15 }}>{t("notes")} <span className="muted" style={{ fontWeight: 500 }}>· {shown.length}</span></h3>
+        {onAdd && <button className="icon-btn" data-tip="page-note" aria-label={t("pageNote")} title={t("pageNote")}
           onClick={onAdd} style={{ border: "1px solid var(--line)", fontSize: 18 }}>+</button>}
       </div>
       <div className="row wrap" style={{ gap: 6 }}>
