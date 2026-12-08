@@ -1032,3 +1032,12 @@ def test_model_list_fetched_once(monkeypatch):
     for _ in range(6):
         assert models.manifest()[0]["id"] == "x"
     assert len(calls) == 1
+
+
+def test_windows_long_path_prefix_removed(monkeypatch):
+    from greplens import config
+    assert config.plain_path("\\\\?\\C:\\Users\\a\\AppData\\Local\\GrepLens") == "C:\\Users\\a\\AppData\\Local\\GrepLens"
+    assert config.plain_path("\\\\?\\UNC\\server\\share\\GrepLens") == "\\\\server\\share\\GrepLens"
+    assert config.plain_path("/usr/lib/GrepLens") == "/usr/lib/GrepLens"
+    monkeypatch.setenv("GREPLENS_RESOURCES", "\\\\?\\C:\\Apps\\GrepLens")
+    assert not str(config.resources_dir()).startswith("\\\\?\\")
