@@ -851,6 +851,7 @@ def test_skill_file_install_and_use(client, workspace):
         zf.writestr("contract-risk/scripts/helper.py", "print('never run')\n")
     d = client.post("/api/skills/check-file", files={"file": ("contract-risk.zip", buf.getvalue(), "application/zip")}).json()
     assert d["check"]["verdict"] == "warn" and "scripts/helper.py" in d["scripts"]
+    assert client.post("/api/skills/summary", json={"draft_id": d["draft_id"]}).status_code == 200  # no workspace: local rules
     assert client.post("/api/skills/install", json={"draft_id": d["draft_id"]}).status_code == 403  # needs approval
     skill = client.post("/api/skills/install", json={"draft_id": d["draft_id"], "approve_warning": True}).json()
     assert "Retention release" in skill["body"] and "never run" not in skill["body"] and skill["skipped"] == ["scripts/helper.py"]
