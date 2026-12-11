@@ -348,6 +348,9 @@ def _import_skills(manifest: dict, report: dict) -> dict[str, str]:
     return mapping
 
 
+_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
 def _known(table: str, row: dict) -> dict:
     """Only the table's own columns: a package is outside data, and a newer version may carry fields this one lacks."""
     known = db.columns(table)
@@ -373,6 +376,8 @@ def _import_one(zf: zipfile.ZipFile, manifest_path: str, report: dict) -> None:
 
     skill_map = _import_skills(manifest, report)
     ws = dict(manifest["workspace"])
+    if not all(_ID.fullmatch(str(i)) for i in [ws.get("id"), *(d.get("id") for d in manifest["documents"])]):
+        raise ValueError("This file is not a GrepLens workspace package.")  # ids name folders: never a path
     known = {p["id"] for p in profiles.list_profiles()}
     ws["categories"] = [skill_map.get(c, c) for c in ws.get("categories") or [] if skill_map.get(c, c) in known] or ["general"]
     added = {"documents": 0, "notes": 0, "findings": 0}

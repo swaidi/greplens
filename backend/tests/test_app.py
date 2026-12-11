@@ -1076,3 +1076,13 @@ def test_package_keys_never_become_sql(client):
     with pytest.raises(ValueError):
         db.insert("glossary", {"en": "a", "ar": "b", "x) --": 1})
 
+
+
+def test_package_ids_never_become_paths(client):
+    from greplens import package
+    for bad in ({"workspace": {"id": "../../outside", "name": "x"}, "documents": []},
+                {"workspace": {"id": "ok", "name": "x"}, "documents": [{"id": "../../../home", "filename": "a.pdf"}]}):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("manifest.json", json.dumps({"format": package.FORMAT, "notes": [], **bad}))
+        assert client.post("/api/packages/import", files={"file": ("x.greplens", buf.getvalue())}).status_code == 400
