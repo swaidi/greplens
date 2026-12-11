@@ -1100,4 +1100,4 @@ def test_removing_a_workspace_takes_its_create_results(client):
     out.write_bytes(b"x")
     assert client.delete(f"/api/workspaces/{ws['id']}").json()["ok"]
     assert db.get("jobs", job["id"]) is None and not out.parent.parent.exists()
-    assert client.delete("/api/workspaces/..").status_code in (200, 404) and data_dir().is_dir()
+    assert client.delete("/api/workspaces/%2e%2e").status_code == 200 and data_dir().is_dir()  # an id is never a path
