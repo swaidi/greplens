@@ -94,6 +94,10 @@ For real answers, put `llama-server` on the PATH (or in `src-tauri/resources/eng
 
 Tests: `cd backend && python -m pytest -q tests`
 
+Python packages: `backend/requirements.txt` pins every version (Windows and Linux) so builds are repeatable.
+Edit `backend/requirements.in`, then regenerate the pins:
+`uv pip compile --universal --python-version 3.12 requirements.in -o requirements.txt` (in `backend`).
+
 Desktop shell: `cd backend && pip install pyinstaller && python build_backend.py` (writes `src-tauri/resources/backend`), then
 `cd ../src-tauri && npx @tauri-apps/cli@2 build`.
 
