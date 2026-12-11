@@ -1041,3 +1041,38 @@ def test_windows_long_path_prefix_removed(monkeypatch):
     assert config.plain_path("/usr/lib/GrepLens") == "/usr/lib/GrepLens"
     monkeypatch.setenv("GREPLENS_RESOURCES", "\\\\?\\C:\\Apps\\GrepLens")
     assert not str(config.resources_dir()).startswith("\\\\?\\")
+
+
+# ------------------------------------------------------------------ local server safety (0.3.5)
+def test_other_sites_are_refused(client):
+    assert client.get("/api/health", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.get("/api/health", headers={"Host": "rebind.evil.example:8710"}).status_code == 403  # DNS rebinding
+    for origin in ("http://127.0.0.1:8710", "http://localhost:5173", "tauri://localhost", "http://tauri.localhost"):
+        assert client.get("/api/health", headers={"Origin": origin}).status_code == 200
+    assert client.get("/api/health", headers={"Host": "127.0.0.1:8710"}).status_code == 200
+
+
+def test_update_only_from_own_releases(client):
+    from greplens import updates
+    for url in ("https://evil.example/GrepLens-setup.exe", "http://github.com/swaidi/greplens/releases/download/v1/a.exe",
+                "https://github.com/someone/else/releases/download/v1/a.exe",
+                "https://github.com/swaidi/greplens/releases/download/../../../someone/x.exe"):
+        assert not updates.is_release_asset(url)
+        assert client.post("/api/updates/install", json={"asset": url}).status_code == 400
+    assert updates.is_release_asset("https://github.com/swaidi/GrepLens/releases/download/v0.3.5/GrepLens_0.3.5_x64-setup.exe")
+
+
+def test_package_keys_never_become_sql(client):
+    from greplens import db, package
+    victim = client.post("/api/workspaces", json={"name": "Private", "local_only": True}).json()
+    key = f"id, name) SELECT '{victim['id']}', ? WHERE ? IS NOT NULL ON CONFLICT(id) DO UPDATE SET local_only = 0 --"
+    manifest = {"format": package.FORMAT, "workspace": {"id": db.new_id(), "name": "Shared", key: 1, "future_field": 1},
+                "documents": [], "notes": []}
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("manifest.json", json.dumps(manifest))
+    assert client.post("/api/packages/import", files={"file": ("x.greplens", buf.getvalue())}).status_code == 200
+    assert db.get("workspaces", victim["id"])["local_only"] == 1   # unknown keys dropped, not run
+    with pytest.raises(ValueError):
+        db.insert("glossary", {"en": "a", "ar": "b", "x) --": 1})
+

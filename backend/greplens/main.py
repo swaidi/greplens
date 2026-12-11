@@ -54,6 +54,21 @@ mimetypes.add_type("text/javascript", ".mjs")  # pdf.js worker must be served as
 app = FastAPI(title="GrepLens", version=__version__, lifespan=lifespan)
 
 
+_LOCAL_HOSTS = {"127.0.0.1", "localhost"} | ({"testserver"} if os.environ.get("GREPLENS_TEST") else set())
+_LOCAL_ORIGIN = re.compile(r"(https?://(127\.0\.0\.1|localhost)(:\d+)?|tauri://localhost|https?://tauri\.localhost)")
+
+
+@app.middleware("http")
+async def _local_only(request, call_next):
+    """Only GrepLens's own window may use this server. Another site open in a browser is refused, both directly
+    (its Origin) and through DNS rebinding (a site name pointed at 127.0.0.1 arrives with that name as Host)."""
+    host = (request.headers.get("host") or "").split(":")[0]  # the server listens on 127.0.0.1 (IPv4) only
+    origin = request.headers.get("origin")
+    if host not in _LOCAL_HOSTS or (origin is not None and not _LOCAL_ORIGIN.fullmatch(origin)):
+        return JSONResponse({"detail": "Not allowed"}, status_code=403)
+    return await call_next(request)
+
+
 @app.exception_handler(engine.EngineError)
 def _engine_error(_req, exc):
     return JSONResponse({"detail": str(exc), "code": "engine"}, status_code=503)
@@ -271,7 +286,10 @@ def update_later():
 def update_install(body: dict):
     if not body.get("asset"):
         raise HTTPException(400, "This release has no installer for this system.")
-    return updates.start_install(body["asset"])
+    try:
+        return updates.start_install(str(body["asset"]))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/updates/progress")
@@ -1048,8 +1066,8 @@ if STATIC.is_dir():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        file = STATIC / path
-        if path and file.is_file():
+        file = (STATIC / path).resolve()
+        if path and file.is_relative_to(STATIC) and file.is_file():  # never a file outside the interface folder
             return FileResponse(file)
         # the page itself is never cached, so an update always shows the new interface
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store, max-age=0"})
