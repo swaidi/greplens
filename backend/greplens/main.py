@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import activity, bookmarks, events, network
+from . import activity, bookmarks, events, network, removal
 from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, penlog, profiles, problems, qa, skills, review, translate, updates
 from .config import API_PORT, load_settings, save_settings
 
@@ -344,11 +344,7 @@ def update_workspace(ws_id: str, body: dict):
 
 @app.delete("/api/workspaces/{ws_id}")
 def delete_workspace(ws_id: str):
-    for doc in db.query("SELECT id FROM documents WHERE workspace_id = ?", (ws_id,)):
-        delete_document(doc["id"])
-    db.execute("DELETE FROM notes WHERE workspace_id = ?", (ws_id,))
-    db.execute("DELETE FROM instructions WHERE workspace_id = ?", (ws_id,))
-    db.execute("DELETE FROM workspaces WHERE id = ?", (ws_id,))
+    removal.delete_workspace(ws_id)
     return {"ok": True}
 
 
@@ -383,15 +379,7 @@ def get_document(doc_id: str):
 
 @app.delete("/api/documents/{doc_id}")
 def delete_document(doc_id: str):
-    doc = _must("documents", doc_id)
-    from . import index
-    index.delete_document(doc["workspace_id"], doc_id)
-    for table in ("segments", "notes", "findings", "reviews", "chats", "bookmarks", "jobs"):
-        db.execute(f"DELETE FROM {table} WHERE document_id = ?", (doc_id,))
-    db.execute("UPDATE documents SET revision_of = NULL WHERE revision_of = ?", (doc_id,))  # a newer revision stays
-    db.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
-    shutil.rmtree(ingest.doc_folder(doc_id), ignore_errors=True)
-    activity.log("file", f"Removed a document from a workspace: {doc['filename']} (GrepLens's own copy; the original file is not touched)")
+    removal.delete_document(_must("documents", doc_id))
     return {"ok": True}
 
 
@@ -399,13 +387,7 @@ def delete_document(doc_id: str):
 def document_removal(doc_id: str):
     """What removing a document takes with it, for the confirmation."""
     _must("documents", doc_id)
-    count = lambda sql: db.query(sql, (doc_id,))[0]["n"]  # noqa: E731
-    return {"notes": count("SELECT COUNT(*) AS n FROM notes WHERE document_id = ? AND mark IS NOT 'textbox'"),
-            "textboxes": count("SELECT COUNT(*) AS n FROM notes WHERE document_id = ? AND mark = 'textbox'"),
-            "findings": count("SELECT COUNT(*) AS n FROM findings WHERE document_id = ?"),
-            "bookmarks": count("SELECT COUNT(*) AS n FROM bookmarks WHERE document_id = ?"),
-            "chats": count("SELECT COUNT(*) AS n FROM chats WHERE document_id = ?"),
-            "results": count("SELECT COUNT(*) AS n FROM jobs WHERE document_id = ? AND status = 'done'")}
+    return removal.counts(doc_id)
 
 
 @app.get("/api/documents/{doc_id}/file")

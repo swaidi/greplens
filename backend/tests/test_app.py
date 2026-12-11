@@ -1086,3 +1086,17 @@ def test_package_ids_never_become_paths(client):
         with zipfile.ZipFile(buf, "w") as zf:
             zf.writestr("manifest.json", json.dumps({"format": package.FORMAT, "notes": [], **bad}))
         assert client.post("/api/packages/import", files={"file": ("x.greplens", buf.getvalue())}).status_code == 400
+
+
+def test_removing_a_workspace_takes_its_create_results(client):
+    from greplens import db
+    from greplens.config import data_dir
+    ws = client.post("/api/workspaces", json={"name": "Short-lived"}).json()
+    job = db.insert("jobs", {"document_id": None, "workspace_id": ws["id"], "kind": "create_briefing", "params": {},
+                             "status": "done", "progress": 1, "created": db.now(), "updated": db.now()})
+    out = data_dir() / "workspaces" / ws["id"] / "outputs" / "x-briefing.docx"
+    out.parent.mkdir(parents=True)
+    out.write_bytes(b"x")
+    assert client.delete(f"/api/workspaces/{ws['id']}").json()["ok"]
+    assert db.get("jobs", job["id"]) is None and not out.parent.parent.exists()
+    assert client.delete("/api/workspaces/..").status_code in (200, 404) and data_dir().is_dir()
