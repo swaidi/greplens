@@ -6,6 +6,7 @@ always stays on this computer. A workspace marked "Keep on this computer" never 
 from __future__ import annotations
 
 import contextvars
+import os
 import re
 import time
 from datetime import datetime
@@ -46,7 +47,8 @@ PRICES = [
     (r"gemini.*flash.*lite", (0.1, 0.4)), (r"gemini.*flash", (0.3, 2.5)), (r"gemini.*pro", (1.25, 10.0)),
 ]
 
-_workspace: contextvars.ContextVar[str | None] = contextvars.ContextVar("greplens_workspace", default=None)
+_UNSET = "<unset>"  # no set_workspace() call on this path yet: tests fail on it, so a new AI path cannot forget it
+_workspace: contextvars.ContextVar[str | None] = contextvars.ContextVar("greplens_workspace", default=_UNSET)
 last_error: dict = {}
 
 
@@ -100,9 +102,16 @@ def _hint(key: str | None) -> str:
 
 def target(role: str) -> dict | None:
     """The online service to use for this role, or None to use this computer."""
-    if role == "embed" or load_settings().get("ai_source") != "online":
+    if role == "embed":
         return None
     ws = _workspace.get()
+    if ws is _UNSET:
+        if os.environ.get("GREPLENS_TEST"):
+            raise RuntimeError("online.target() reached without online.set_workspace(): a workspace kept on this "
+                               "computer could be sent online from this path")
+        ws = None
+    if load_settings().get("ai_source") != "online":
+        return None
     if ws:
         from . import db
         row = db.get("workspaces", ws)

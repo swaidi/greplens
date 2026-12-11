@@ -557,7 +557,6 @@ def test_online_requests_adapt_and_explain(monkeypatch):
 
 
 def test_models_found_after_skipping_setup(client, tmp_path):
-    from greplens import models
     from greplens.config import save_settings
     folder = tmp_path / "Models"
     folder.mkdir()
@@ -712,14 +711,6 @@ def test_word_formatting_checks(client, workspace, tmp_path):
 
 
 # ------------------------------------------------------------------ Create panel
-def wait_job(client, job_id, timeout=120):
-    end = time.time() + timeout
-    while time.time() < end:
-        j = client.get(f"/api/jobs/{job_id}").json()
-        if j["status"] in ("done", "error", "cancelled"):
-            return j
-        time.sleep(0.3)
-    raise AssertionError("job did not finish")
 
 
 @pytest.mark.parametrize("kind", ["briefing", "study_guide", "flashcards", "comparison", "timeline", "mindmap",
@@ -851,6 +842,7 @@ def test_skill_file_install_and_use(client, workspace):
         zf.writestr("contract-risk/scripts/helper.py", "print('never run')\n")
     d = client.post("/api/skills/check-file", files={"file": ("contract-risk.zip", buf.getvalue(), "application/zip")}).json()
     assert d["check"]["verdict"] == "warn" and "scripts/helper.py" in d["scripts"]
+    assert client.post("/api/skills/summary", json={"draft_id": d["draft_id"]}).status_code == 200  # no workspace: local rules
     assert client.post("/api/skills/install", json={"draft_id": d["draft_id"]}).status_code == 403  # needs approval
     skill = client.post("/api/skills/install", json={"draft_id": d["draft_id"], "approve_warning": True}).json()
     assert "Retention release" in skill["body"] and "never run" not in skill["body"] and skill["skipped"] == ["scripts/helper.py"]
@@ -1041,3 +1033,77 @@ def test_windows_long_path_prefix_removed(monkeypatch):
     assert config.plain_path("/usr/lib/GrepLens") == "/usr/lib/GrepLens"
     monkeypatch.setenv("GREPLENS_RESOURCES", "\\\\?\\C:\\Apps\\GrepLens")
     assert not str(config.resources_dir()).startswith("\\\\?\\")
+
+
+# ------------------------------------------------------------------ local server safety (0.3.5)
+def test_other_sites_are_refused(client):
+    assert client.get("/api/health", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.get("/api/health", headers={"Host": "rebind.evil.example:8710"}).status_code == 403  # DNS rebinding
+    for origin in ("http://127.0.0.1:8710", "http://localhost:5173", "tauri://localhost", "http://tauri.localhost"):
+        assert client.get("/api/health", headers={"Origin": origin}).status_code == 200
+    assert client.get("/api/health", headers={"Host": "127.0.0.1:8710"}).status_code == 200
+
+
+def test_update_only_from_own_releases(client):
+    from greplens import updates
+    for url in ("https://evil.example/GrepLens-setup.exe", "http://github.com/swaidi/greplens/releases/download/v1/a.exe",
+                "https://github.com/someone/else/releases/download/v1/a.exe",
+                "https://github.com/swaidi/greplens/releases/download/../../../someone/x.exe"):
+        assert not updates.is_release_asset(url)
+        assert client.post("/api/updates/install", json={"asset": url}).status_code == 400
+    assert updates.is_release_asset("https://github.com/swaidi/GrepLens/releases/download/v0.3.5/GrepLens_0.3.5_x64-setup.exe")
+
+
+def test_package_keys_never_become_sql(client):
+    from greplens import db, package
+    victim = client.post("/api/workspaces", json={"name": "Private", "local_only": True}).json()
+    key = f"id, name) SELECT '{victim['id']}', ? WHERE ? IS NOT NULL ON CONFLICT(id) DO UPDATE SET local_only = 0 --"
+    manifest = {"format": package.FORMAT, "workspace": {"id": db.new_id(), "name": "Shared", key: 1, "future_field": 1},
+                "documents": [], "notes": []}
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("manifest.json", json.dumps(manifest))
+    assert client.post("/api/packages/import", files={"file": ("x.greplens", buf.getvalue())}).status_code == 200
+    assert db.get("workspaces", victim["id"])["local_only"] == 1   # unknown keys dropped, not run
+    with pytest.raises(ValueError):
+        db.insert("glossary", {"en": "a", "ar": "b", "x) --": 1})
+
+
+
+def test_package_ids_never_become_paths(client):
+    from greplens import package
+    for bad in ({"workspace": {"id": "../../outside", "name": "x"}, "documents": []},
+                {"workspace": {"id": "ok", "name": "x"}, "documents": [{"id": "../../../home", "filename": "a.pdf"}]}):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr("manifest.json", json.dumps({"format": package.FORMAT, "notes": [], **bad}))
+        assert client.post("/api/packages/import", files={"file": ("x.greplens", buf.getvalue())}).status_code == 400
+
+
+def test_removing_a_workspace_takes_its_create_results(client):
+    from greplens import db
+    from greplens.config import data_dir
+    ws = client.post("/api/workspaces", json={"name": "Short-lived"}).json()
+    job = db.insert("jobs", {"document_id": None, "workspace_id": ws["id"], "kind": "create_briefing", "params": {},
+                             "status": "done", "progress": 1, "created": db.now(), "updated": db.now()})
+    out = data_dir() / "workspaces" / ws["id"] / "outputs" / "x-briefing.docx"
+    out.parent.mkdir(parents=True)
+    out.write_bytes(b"x")
+    assert client.delete(f"/api/workspaces/{ws['id']}").json()["ok"]
+    assert db.get("jobs", job["id"]) is None and not out.parent.parent.exists()
+    assert client.delete("/api/workspaces/%2e%2e").status_code == 200 and data_dir().is_dir()  # an id is never a path
+
+
+def test_workspace_list_counts(client, workspace, pdf_doc):
+    from greplens import db
+    client.post("/api/notes", json={"document_id": pdf_doc["id"], "body": "count me"})
+    rows = {w["id"]: w for w in client.get("/api/workspaces").json()}
+    for ws_id, w in rows.items():
+        n = lambda sql: db.query(sql, (ws_id,))[0]["n"]  # noqa: E731
+        assert w["documents"] == n("SELECT COUNT(*) AS n FROM documents WHERE workspace_id = ?")
+        assert w["notes"] == n("SELECT COUNT(*) AS n FROM notes WHERE workspace_id = ?")
+        assert w["findings"] == n("SELECT COUNT(*) AS n FROM findings f JOIN documents d ON d.id = f.document_id "
+                                  "WHERE d.workspace_id = ?")
+        assert w["authors"] == n("SELECT COUNT(DISTINCT author) AS n FROM notes WHERE workspace_id = ?")
+    assert rows[workspace["id"]]["documents"] >= 1 and rows[workspace["id"]]["notes"] >= 1
+    assert isinstance(rows[workspace["id"]]["categories"], list)

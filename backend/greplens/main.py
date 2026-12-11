@@ -22,7 +22,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import activity, bookmarks, events, network
+from . import activity, bookmarks, events, network, removal
 from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, penlog, profiles, problems, qa, skills, review, translate, updates
 from .config import API_PORT, load_settings, save_settings
 
@@ -52,6 +52,21 @@ activity.install()  # every internet connection is logged, and refused while the
 mimetypes.add_type("text/javascript", ".mjs")  # pdf.js worker must be served as JavaScript
 
 app = FastAPI(title="GrepLens", version=__version__, lifespan=lifespan)
+
+
+_LOCAL_HOSTS = {"127.0.0.1", "localhost"} | ({"testserver"} if os.environ.get("GREPLENS_TEST") else set())
+_LOCAL_ORIGIN = re.compile(r"(https?://(127\.0\.0\.1|localhost)(:\d+)?|tauri://localhost|https?://tauri\.localhost)")
+
+
+@app.middleware("http")
+async def _local_only(request, call_next):
+    """Only GrepLens's own window may use this server. Another site open in a browser is refused, both directly
+    (its Origin) and through DNS rebinding (a site name pointed at 127.0.0.1 arrives with that name as Host)."""
+    host = (request.headers.get("host") or "").split(":")[0]  # the server listens on 127.0.0.1 (IPv4) only
+    origin = request.headers.get("origin")
+    if host not in _LOCAL_HOSTS or (origin is not None and not _LOCAL_ORIGIN.fullmatch(origin)):
+        return JSONResponse({"detail": "Not allowed"}, status_code=403)
+    return await call_next(request)
 
 
 @app.exception_handler(engine.EngineError)
@@ -271,7 +286,10 @@ def update_later():
 def update_install(body: dict):
     if not body.get("asset"):
         raise HTTPException(400, "This release has no installer for this system.")
-    return updates.start_install(body["asset"])
+    try:
+        return updates.start_install(str(body["asset"]))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @app.get("/api/updates/progress")
@@ -288,14 +306,13 @@ class WorkspaceBody(BaseModel):
 
 @app.get("/api/workspaces")
 def list_workspaces():
-    rows = db.query("SELECT * FROM workspaces ORDER BY updated DESC")
-    for ws in rows:
-        ws["documents"] = db.query("SELECT COUNT(*) AS n FROM documents WHERE workspace_id = ?", (ws["id"],))[0]["n"]
-        ws["notes"] = db.query("SELECT COUNT(*) AS n FROM notes WHERE workspace_id = ?", (ws["id"],))[0]["n"]
-        ws["findings"] = db.query("SELECT COUNT(*) AS n FROM findings f JOIN documents d ON d.id = f.document_id "
-                                  "WHERE d.workspace_id = ?", (ws["id"],))[0]["n"]
-        ws["authors"] = db.query("SELECT COUNT(DISTINCT author) AS n FROM notes WHERE workspace_id = ?", (ws["id"],))[0]["n"]
-    return rows
+    return db.query(
+        "SELECT w.*,"
+        " (SELECT COUNT(*) FROM documents d WHERE d.workspace_id = w.id) AS documents,"
+        " (SELECT COUNT(*) FROM notes n WHERE n.workspace_id = w.id) AS notes,"
+        " (SELECT COUNT(*) FROM findings f JOIN documents d ON d.id = f.document_id WHERE d.workspace_id = w.id) AS findings,"
+        " (SELECT COUNT(DISTINCT author) FROM notes n WHERE n.workspace_id = w.id) AS authors"
+        " FROM workspaces w ORDER BY w.updated DESC")
 
 
 @app.post("/api/workspaces")
@@ -326,11 +343,7 @@ def update_workspace(ws_id: str, body: dict):
 
 @app.delete("/api/workspaces/{ws_id}")
 def delete_workspace(ws_id: str):
-    for doc in db.query("SELECT id FROM documents WHERE workspace_id = ?", (ws_id,)):
-        delete_document(doc["id"])
-    db.execute("DELETE FROM notes WHERE workspace_id = ?", (ws_id,))
-    db.execute("DELETE FROM instructions WHERE workspace_id = ?", (ws_id,))
-    db.execute("DELETE FROM workspaces WHERE id = ?", (ws_id,))
+    removal.delete_workspace(ws_id)
     return {"ok": True}
 
 
@@ -365,15 +378,7 @@ def get_document(doc_id: str):
 
 @app.delete("/api/documents/{doc_id}")
 def delete_document(doc_id: str):
-    doc = _must("documents", doc_id)
-    from . import index
-    index.delete_document(doc["workspace_id"], doc_id)
-    for table in ("segments", "notes", "findings", "reviews", "chats", "bookmarks", "jobs"):
-        db.execute(f"DELETE FROM {table} WHERE document_id = ?", (doc_id,))
-    db.execute("UPDATE documents SET revision_of = NULL WHERE revision_of = ?", (doc_id,))  # a newer revision stays
-    db.execute("DELETE FROM documents WHERE id = ?", (doc_id,))
-    shutil.rmtree(ingest.doc_folder(doc_id), ignore_errors=True)
-    activity.log("file", f"Removed a document from a workspace: {doc['filename']} (GrepLens's own copy; the original file is not touched)")
+    removal.delete_document(_must("documents", doc_id))
     return {"ok": True}
 
 
@@ -381,13 +386,7 @@ def delete_document(doc_id: str):
 def document_removal(doc_id: str):
     """What removing a document takes with it, for the confirmation."""
     _must("documents", doc_id)
-    count = lambda sql: db.query(sql, (doc_id,))[0]["n"]  # noqa: E731
-    return {"notes": count("SELECT COUNT(*) AS n FROM notes WHERE document_id = ? AND mark IS NOT 'textbox'"),
-            "textboxes": count("SELECT COUNT(*) AS n FROM notes WHERE document_id = ? AND mark = 'textbox'"),
-            "findings": count("SELECT COUNT(*) AS n FROM findings WHERE document_id = ?"),
-            "bookmarks": count("SELECT COUNT(*) AS n FROM bookmarks WHERE document_id = ?"),
-            "chats": count("SELECT COUNT(*) AS n FROM chats WHERE document_id = ?"),
-            "results": count("SELECT COUNT(*) AS n FROM jobs WHERE document_id = ? AND status = 'done'")}
+    return removal.counts(doc_id)
 
 
 @app.get("/api/documents/{doc_id}/file")
@@ -579,7 +578,6 @@ def open_url(body: dict):
             subprocess.Popen(["xdg-open", url], env=system_env(), start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
-            import webbrowser
             if not webbrowser.open(url):
                 return {"ok": False}
     except OSError:
@@ -628,9 +626,7 @@ class AskBody(BaseModel):
 
 @app.post("/api/documents/{doc_id}/ask")
 def ask(doc_id: str, body: AskBody):
-    doc = _must("documents", doc_id)
-    if doc["status"] != "ready":
-        raise HTTPException(409, "The document is still being prepared.")
+    _ready(doc_id)
     return qa.ask(doc_id, body.question, body.mode, body.categories)
 
 
@@ -656,9 +652,7 @@ class ReviewBody(BaseModel):
 
 @app.post("/api/documents/{doc_id}/reviews")
 def start_review(doc_id: str, body: ReviewBody):
-    doc = _must("documents", doc_id)
-    if doc["status"] != "ready":
-        raise HTTPException(409, "The document is still being prepared.")
+    doc = _ready(doc_id)
     if body.mode == "compare":
         ref = db.get("documents", body.compare_with) if body.compare_with else None
         if not ref or ref["workspace_id"] != doc["workspace_id"] or ref["id"] == doc_id:
@@ -1048,8 +1042,8 @@ if STATIC.is_dir():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        file = STATIC / path
-        if path and file.is_file():
+        file = (STATIC / path).resolve()
+        if path and file.is_relative_to(STATIC) and file.is_file():  # never a file outside the interface folder
             return FileResponse(file)
         # the page itself is never cached, so an update always shows the new interface
         return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store, max-age=0"})

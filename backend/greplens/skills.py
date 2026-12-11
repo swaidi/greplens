@@ -223,7 +223,8 @@ def summarize(key: str) -> str:
     item = _drafts.get(key)
     if not item:
         raise ValueError("This skill check has expired. Please check the skill again.")
-    from . import llm
+    from . import llm, online
+    online.set_workspace(None)  # a skill check belongs to no workspace
     text = (item["skill"]["body"] + "\n\n" + item["skill"].get("references", ""))[:8000]
     messages = [
         {"role": "system", "content": "You check skill files (instructions written for AI assistants) before a user adds "

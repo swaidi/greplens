@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
 
 from . import db, index, instructions, llm, online
 from .ingest import segments_of
@@ -487,7 +486,3 @@ def slides(job: Job) -> dict:
     if not out["slides"]:
         raise ValueError("The AI did not return a usable outline. Try again, or choose fewer documents.")
     return _finish(job, "slides", out, docs)
-
-
-def output_file(job: dict) -> Path | None:
-    return Path(job["file"]) if job and job.get("file") else None

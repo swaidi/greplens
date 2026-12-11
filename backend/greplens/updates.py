@@ -13,6 +13,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -77,7 +78,17 @@ def progress() -> dict:
     return dict(_install)
 
 
+def is_release_asset(url: str) -> bool:
+    """Only an installer from this project's own GitHub releases may be downloaded and opened."""
+    parts = urlsplit(url)
+    path = parts.path.lower()
+    return (parts.scheme == "https" and parts.netloc.lower() == "github.com" and not parts.query
+            and path.startswith(f"/{REPO.lower()}/releases/download/") and ".." not in path.split("/"))
+
+
 def start_install(asset_url: str) -> dict:
+    if not is_release_asset(asset_url):
+        raise ValueError("This update is not from GrepLens's own releases. Check for updates again.")
     if _install["status"] in ("downloading", "starting"):
         return progress()
     _install.update(status="downloading", done=0, total=0, message="Downloading the update")
