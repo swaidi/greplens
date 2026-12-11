@@ -306,14 +306,13 @@ class WorkspaceBody(BaseModel):
 
 @app.get("/api/workspaces")
 def list_workspaces():
-    rows = db.query("SELECT * FROM workspaces ORDER BY updated DESC")
-    for ws in rows:
-        ws["documents"] = db.query("SELECT COUNT(*) AS n FROM documents WHERE workspace_id = ?", (ws["id"],))[0]["n"]
-        ws["notes"] = db.query("SELECT COUNT(*) AS n FROM notes WHERE workspace_id = ?", (ws["id"],))[0]["n"]
-        ws["findings"] = db.query("SELECT COUNT(*) AS n FROM findings f JOIN documents d ON d.id = f.document_id "
-                                  "WHERE d.workspace_id = ?", (ws["id"],))[0]["n"]
-        ws["authors"] = db.query("SELECT COUNT(DISTINCT author) AS n FROM notes WHERE workspace_id = ?", (ws["id"],))[0]["n"]
-    return rows
+    return db.query(
+        "SELECT w.*,"
+        " (SELECT COUNT(*) FROM documents d WHERE d.workspace_id = w.id) AS documents,"
+        " (SELECT COUNT(*) FROM notes n WHERE n.workspace_id = w.id) AS notes,"
+        " (SELECT COUNT(*) FROM findings f JOIN documents d ON d.id = f.document_id WHERE d.workspace_id = w.id) AS findings,"
+        " (SELECT COUNT(DISTINCT author) FROM notes n WHERE n.workspace_id = w.id) AS authors"
+        " FROM workspaces w ORDER BY w.updated DESC")
 
 
 @app.post("/api/workspaces")
@@ -579,7 +578,6 @@ def open_url(body: dict):
             subprocess.Popen(["xdg-open", url], env=system_env(), start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         else:
-            import webbrowser
             if not webbrowser.open(url):
                 return {"ok": False}
     except OSError:
@@ -628,9 +626,7 @@ class AskBody(BaseModel):
 
 @app.post("/api/documents/{doc_id}/ask")
 def ask(doc_id: str, body: AskBody):
-    doc = _must("documents", doc_id)
-    if doc["status"] != "ready":
-        raise HTTPException(409, "The document is still being prepared.")
+    _ready(doc_id)
     return qa.ask(doc_id, body.question, body.mode, body.categories)
 
 
@@ -656,9 +652,7 @@ class ReviewBody(BaseModel):
 
 @app.post("/api/documents/{doc_id}/reviews")
 def start_review(doc_id: str, body: ReviewBody):
-    doc = _must("documents", doc_id)
-    if doc["status"] != "ready":
-        raise HTTPException(409, "The document is still being prepared.")
+    doc = _ready(doc_id)
     if body.mode == "compare":
         ref = db.get("documents", body.compare_with) if body.compare_with else None
         if not ref or ref["workspace_id"] != doc["workspace_id"] or ref["id"] == doc_id:

@@ -557,7 +557,6 @@ def test_online_requests_adapt_and_explain(monkeypatch):
 
 
 def test_models_found_after_skipping_setup(client, tmp_path):
-    from greplens import models
     from greplens.config import save_settings
     folder = tmp_path / "Models"
     folder.mkdir()
@@ -712,14 +711,6 @@ def test_word_formatting_checks(client, workspace, tmp_path):
 
 
 # ------------------------------------------------------------------ Create panel
-def wait_job(client, job_id, timeout=120):
-    end = time.time() + timeout
-    while time.time() < end:
-        j = client.get(f"/api/jobs/{job_id}").json()
-        if j["status"] in ("done", "error", "cancelled"):
-            return j
-        time.sleep(0.3)
-    raise AssertionError("job did not finish")
 
 
 @pytest.mark.parametrize("kind", ["briefing", "study_guide", "flashcards", "comparison", "timeline", "mindmap",
@@ -1101,3 +1092,18 @@ def test_removing_a_workspace_takes_its_create_results(client):
     assert client.delete(f"/api/workspaces/{ws['id']}").json()["ok"]
     assert db.get("jobs", job["id"]) is None and not out.parent.parent.exists()
     assert client.delete("/api/workspaces/%2e%2e").status_code == 200 and data_dir().is_dir()  # an id is never a path
+
+
+def test_workspace_list_counts(client, workspace, pdf_doc):
+    from greplens import db
+    client.post("/api/notes", json={"document_id": pdf_doc["id"], "body": "count me"})
+    rows = {w["id"]: w for w in client.get("/api/workspaces").json()}
+    for ws_id, w in rows.items():
+        n = lambda sql: db.query(sql, (ws_id,))[0]["n"]  # noqa: E731
+        assert w["documents"] == n("SELECT COUNT(*) AS n FROM documents WHERE workspace_id = ?")
+        assert w["notes"] == n("SELECT COUNT(*) AS n FROM notes WHERE workspace_id = ?")
+        assert w["findings"] == n("SELECT COUNT(*) AS n FROM findings f JOIN documents d ON d.id = f.document_id "
+                                  "WHERE d.workspace_id = ?")
+        assert w["authors"] == n("SELECT COUNT(DISTINCT author) AS n FROM notes WHERE workspace_id = ?")
+    assert rows[workspace["id"]]["documents"] >= 1 and rows[workspace["id"]]["notes"] >= 1
+    assert isinstance(rows[workspace["id"]]["categories"], list)
