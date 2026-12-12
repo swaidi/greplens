@@ -528,3 +528,24 @@ html[data-theme="dark"] .ai-diff del { background: #5A2320; color: #FFD9D5; }
 .doc-menu-row > .grow { text-align: start; }
 .ctx-menu .doc-menu-del { flex: 0 0 auto; width: 34px; display: flex; align-items: center; justify-content: center; color: var(--text2); }
 .ctx-menu .doc-menu-del:hover { color: #D92D20; background: #FDE3E1; }
+
+/* Click feedback: every button reacts the moment it is pressed. `scale` and `filter`
+   combine with any transform a button already has. */
+button { transition: scale .06s ease, filter .06s ease; }
+button:not(:disabled):active { filter: brightness(.9); }
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):active { scale: .97; }
+}
+html[data-theme="dark"] button:not(:disabled):active { filter: brightness(1.2); }
+
+/* Busy state (ActionButton): disabled while its action runs, with a spinner that
+   appears after a short delay so quick actions don't flicker. */
+button.is-busy, button.is-busy:disabled { opacity: .85; cursor: progress; }
+button.is-busy::before { content: ""; display: inline-block; flex: none; width: 12px; height: 12px; margin-inline-end: 6px;
+  vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  animation: gl-appear 0s .15s both, gl-spin .7s linear infinite; }
+.icon-btn.is-busy { position: relative; }
+.icon-btn.is-busy > * { opacity: .25; }
+.icon-btn.is-busy::before { position: absolute; inset: 0; margin: auto; }
+@keyframes gl-spin { to { transform: rotate(360deg); } }
+@keyframes gl-appear { from { opacity: 0; } to { opacity: 1; } }

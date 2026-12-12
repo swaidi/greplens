@@ -24,6 +24,7 @@ import { showError, showNotice } from "./Feedback";
 import { NetBadge, openRequest } from "./Notify";
 import { TEXTBOX_STYLE, TextBox, textBoxRect } from "./TextBox";
 
+import { ActionButton } from "./ActionButton";
 export type Selection = { page: number; rects: number[][]; quote: string; segment_id: string | null; start: number | null;
   end: number | null; x: number; y: number };
 export type NotesView = "split" | "margin" | "page";
@@ -489,9 +490,9 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
           )}
           {doc?.status === "ready" && (
             <div className={`doc-toolbar ${barHidden && !outlineOpen ? (penOn ? "mini" : "hidden") : ""}`} aria-hidden={barHidden && !penOn && !outlineOpen}>
-              <button data-tip="outline" className={`btn ${outlineOpen ? "soft" : ""}`} aria-expanded={outlineOpen} onClick={openOutline}>
+              <ActionButton data-tip="outline" className={`btn ${outlineOpen ? "soft" : ""}`} aria-expanded={outlineOpen} onClick={openOutline}>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" /></svg>
-                {t("outline")}</button>
+                {t("outline")}</ActionButton>
               {doc.kind === "pdf" && <span>{t("page")} <strong>{pageInfo[0]}</strong> / {pageInfo[1] || doc.pages}</span>}
               {doc.kind === "pdf" && !penOn && (
                 <button data-tip="bookmarks" className={`btn ${outlineOpen && drawerTab === "bookmarks" ? "soft" : ""}`} onClick={openBookmarks} title={t("bmTitle")}>
@@ -515,7 +516,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                       aria-label={`${t("penColor")} ${c}`} aria-pressed={penColor === c} onClick={() => setPenColor(c)} />
                   ))}
                   <button className="btn small" onClick={undoStroke}>{t("penUndo")}</button>
-                  <button className="btn small primary" onClick={finishPen}>{t("penDone")}</button>
+                  <ActionButton className="btn small primary" onClick={finishPen}>{t("penDone")}</ActionButton>
                 </div>
               )}
               <button className="btn icon-only" data-tour="undo" aria-label={t("undo")} title={`${t("undo")} (Ctrl+Z)`} disabled={!(penOn ? penPast.current.length : history.canUndo())}
@@ -538,8 +539,8 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
               {view === "page" && doc.kind === "pdf" && (
                 <>
                   <button className={`btn ${placing ? "soft" : ""}`} onClick={() => setPlacing(!placing)} title={t("placeSticky")}>{t("addSticky")}</button>
-                  <button className="btn" onClick={() => setAllStickies(!noteList.some((n) => n.sticky?.open))}>
-                    {noteList.some((n) => n.sticky?.open) ? t("hideStickies") : t("showStickies")}</button>
+                  <ActionButton className="btn" onClick={() => setAllStickies(!noteList.some((n) => n.sticky?.open))}>
+                    {noteList.some((n) => n.sticky?.open) ? t("hideStickies") : t("showStickies")}</ActionButton>
                 </>)}
               {view !== "split" && <button className={`btn ${drawer === "notes" ? "soft" : ""}`} onClick={() => setDrawer(drawer === "notes" ? null : "notes")}>
                 {t("notes")} · {noteList.length}</button>}
@@ -592,7 +593,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
               <span className="muted small">{doc.message}</span>
               {doc.status === "error" && (
                 <div className="row" style={{ justifyContent: "flex-end" }}>
-                  <button className="btn" onClick={async () => { await api.del(`/api/documents/${doc.id}`); await loadWs(); }}>{t("removeDoc")}</button>
+                  <ActionButton className="btn" onClick={async () => { await api.del(`/api/documents/${doc.id}`); await loadWs(); }}>{t("removeDoc")}</ActionButton>
                 </div>
               )}
             </div>
@@ -621,12 +622,12 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
         <button className="brand" onClick={() => go({ name: "home" })} aria-label={t("home")}><Logo />GrepLens</button>
         <strong title={t("workspace")} style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ws?.name}</strong>
         {online?.source === "online" && ws && (
-          <button data-tour="lock" className={`btn ${ws.local_only ? "soft" : ""} lock-btn`} aria-pressed={!!ws.local_only}
+          <ActionButton data-tour="lock" className={`btn ${ws.local_only ? "soft" : ""} lock-btn`} aria-pressed={!!ws.local_only}
             title={ws.local_only ? t("keptLocalHint") : t("goesOnlineHint", { s: online.provider_name ?? "" })}
             onClick={async () => setWs({ ...ws, ...(await api.patch<Workspace>(`/api/workspaces/${ws.id}`, { local_only: ws.local_only ? 0 : 1 })) })}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <rect x="5" y="11" width="14" height="10" rx="2" />{ws.local_only ? <path d="M8 11V7a4 4 0 0 1 8 0v4" /> : <path d="M8 11V7a4 4 0 0 1 7.5-2" />}</svg>
-            {ws.local_only ? t("keptLocal") : t("usesOnline", { s: online.provider_name ?? "" })}</button>
+            {ws.local_only ? t("keptLocal") : t("usesOnline", { s: online.provider_name ?? "" })}</ActionButton>
         )}
         <div style={{ position: "relative" }}>
           <button className="btn soft" data-tour="doc-pick" onClick={(e) => { e.stopPropagation(); setDocMenu(!docMenu); }} disabled={!docs.length}>
@@ -637,14 +638,14 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                 <div key={d.id} className="doc-menu-row">
                   <button className="grow" onClick={() => setDocId(d.id)}>{d.filename}{d.revision_of ? " ·  rev." : ""}</button>
                   {docs.length > 1 && (
-                    <button className="doc-menu-del" aria-label={`${t("rmDoc")}: ${d.filename}`} title={t("rmDoc")}
+                    <ActionButton className="doc-menu-del" aria-label={`${t("rmDoc")}: ${d.filename}`} title={t("rmDoc")}
                       onClick={async (e) => {
                         e.stopPropagation(); setDocMenu(false);
                         const counts = await api.get<Record<string, number>>(`/api/documents/${d.id}/removal`);
                         setRemoving({ doc: d, counts });
                       }}>
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6" /></svg>
-                    </button>
+                    </ActionButton>
                   )}
                 </div>
               ))}
@@ -683,13 +684,13 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
             <span className="small">{t("rmKeep")}</span>
             <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
               <button className="btn" autoFocus onClick={() => setRemoving(null)}>{t("cancel")}</button>
-              <button className="btn danger" onClick={async () => {
+              <ActionButton className="btn danger" onClick={async () => {
                 const gone = removing.doc.id;
                 setRemoving(null);
                 await api.del(`/api/documents/${gone}`);
                 if (docId === gone) setDocId(docs.find((d) => d.id !== gone)?.id ?? null);
                 await loadWs(); await loadNotes();
-              }}>{t("rmDoc")}</button>
+              }}>{t("rmDoc")}</ActionButton>
             </div>
           </div>
         </div>
@@ -745,10 +746,10 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
             </button>
           ))}
           <span className="sep" />
-          <button className="tb" onClick={() => createNote(null)}>{t("addNote")}</button>
+          <ActionButton className="tb" onClick={() => createNote(null)}>{t("addNote")}</ActionButton>
           <button className="tb" onClick={() => { setAskPrefill({ text: sel.quote, ts: Date.now() }); setSel(null); }}>{t("askAi")}</button>
           <button className="tb accent" onClick={() => { translate(sel); setSel(null); }}>{t("translate")}</button>
-          {doc?.kind === "pdf" && sel.rects.length > 0 && <button className="tb" title={t("redactHint")} onClick={() => createNote("redact")}>{t("redact")}</button>}
+          {doc?.kind === "pdf" && sel.rects.length > 0 && <ActionButton className="tb" title={t("redactHint")} onClick={() => createNote("redact")}>{t("redact")}</ActionButton>}
         </div>
       )}
 
@@ -756,12 +757,12 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
         <div className="ctx-menu" style={{ left: Math.min(menu.x, window.innerWidth - 210), top: Math.min(menu.y, window.innerHeight - 220) }}
           onMouseLeave={() => setMenu(null)}>
           <button onClick={() => { translate(sel); setMenu(null); setSel(null); }}>{t("translate")}</button>
-          <button onClick={() => createNote("highlight")}>{t("highlight")}</button>
-          <button onClick={() => createNote("underline")}>{t("underline")}</button>
-          <button onClick={() => createNote(null)}>{t("addNote")}</button>
+          <ActionButton onClick={() => createNote("highlight")}>{t("highlight")}</ActionButton>
+          <ActionButton onClick={() => createNote("underline")}>{t("underline")}</ActionButton>
+          <ActionButton onClick={() => createNote(null)}>{t("addNote")}</ActionButton>
           <button onClick={() => { setAskPrefill({ text: sel.quote, ts: Date.now() }); setMenu(null); setSel(null); }}>{t("askAi")}</button>
           <button onClick={() => { navigator.clipboard?.writeText(sel.quote); setMenu(null); }}>{t("copy")}</button>
-          {doc?.kind === "pdf" && sel.rects.length > 0 && <button onClick={() => createNote("redact")}>{t("redact")}</button>}
+          {doc?.kind === "pdf" && sel.rects.length > 0 && <ActionButton onClick={() => createNote("redact")}>{t("redact")}</ActionButton>}
         </div>
       )}
 
@@ -785,13 +786,13 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                 {tr.data.glossary && <span className="small" style={{ color: "var(--accent-dark)" }}>{t("glossaryTerm")}</span>}
                 {tr.data.note && <span className="muted small" dir="auto">{tr.data.note}</span>}
                 <div className="row">
-                  <button className="btn primary small grow" onClick={async () => {
+                  <ActionButton className="btn primary small grow" onClick={async () => {
                     if (!doc) return;
                     await notesApi.create({ document_id: doc.id, quote: tr.data!.text, body: `${t("translation")}: ${tr.data!.translation}`,
                       category: "info", page: pageInfo[0] });
                     loadNotes(); setTr(null);
-                  }}>{t("saveAsNote")}</button>
-                  <button className="btn small" onClick={() => navigator.clipboard?.writeText(tr.data!.translation)}>{t("copy")}</button>
+                  }}>{t("saveAsNote")}</ActionButton>
+                  <ActionButton className="btn small" onClick={() => navigator.clipboard?.writeText(tr.data!.translation)}>{t("copy")}</ActionButton>
                 </div>
               </>
             )}

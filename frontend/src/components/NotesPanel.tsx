@@ -8,6 +8,7 @@ import { colorOf } from "./PdfView";
 import type { InkStroke } from "../api";
 import { HandwritingPad, HandwritingView } from "./Handwriting";
 
+import { ActionButton } from "./ActionButton";
 function InkPreview({ ink }: { ink: InkStroke[] }) {
   const xs = ink.flatMap((s) => s.points.map((p) => p[0])), ys = ink.flatMap((s) => s.points.map((p) => p[1]));
   const [x0, y0] = [Math.min(...xs), Math.min(...ys)];
@@ -133,8 +134,8 @@ export function NoteCard({ note: n, number, active, onActive, onJump, reload, on
         <span className={`pill ${n.status === "open" ? "open" : ""}`}>{n.status === "open" ? t("open") : t("resolved")}</span>
         {!!n.ai_answer && <span className="pill ai">{t("aiAnswer")}</span>}
         <span className="grow" />
-        <button className="icon-btn" style={{ width: 30, height: 30 }} aria-label={t("delete")}
-          onClick={async (e) => { e.stopPropagation(); await notesApi.remove(n); reload(); onClose?.(); }}><IconTrash /></button>
+        <ActionButton className="icon-btn" style={{ width: 30, height: 30 }} aria-label={t("delete")}
+          onClick={async (e) => { e.stopPropagation(); await notesApi.remove(n); reload(); onClose?.(); }}><IconTrash /></ActionButton>
         {onClose && <button className="icon-btn" style={{ width: 30, height: 30 }} aria-label={t("close")}
           onClick={(e) => { e.stopPropagation(); onClose(); }}><IconClose /></button>}
       </div>
@@ -207,10 +208,10 @@ function HandwritingText({ note, status, error, onSave, onRead }: { note: Note; 
           onBlur={() => value !== (note.handwriting_text ?? "") && onSave(value)} /></label>
       {value.trim() && <AiAssist text={value} documentId={note.document_id} onApply={(text) => { setValue(text); onSave(text); }} />}
       <div className="row wrap small" style={{ gap: 6 }}>
-        <button className="btn small" disabled={busy} onClick={async () => { setBusy(true); await onRead(note.handwriting_lang || "en"); setBusy(false); }}>
-          {t("readAgain")}</button>
-        <button className="btn small" disabled={busy} onClick={async () => { setBusy(true); await onRead(other); setBusy(false); }}>
-          {t(other === "ar" ? "readInArabic" : "readInEnglish")}</button>
+        <ActionButton className="btn small" disabled={busy} onClick={async () => { setBusy(true); await onRead(note.handwriting_lang || "en"); setBusy(false); }}>
+          {t("readAgain")}</ActionButton>
+        <ActionButton className="btn small" disabled={busy} onClick={async () => { setBusy(true); await onRead(other); setBusy(false); }}>
+          {t(other === "ar" ? "readInArabic" : "readInEnglish")}</ActionButton>
       </div>
       {error && <span className="error-box small">{t("hwReadFailed")} {error}</span>}
     </div>

@@ -3,6 +3,7 @@ import { api, AppError } from "../api";
 import { useI18n } from "../i18n";
 import { DropMessage, DropOverlay, useFileDrop } from "../filedrop";
 
+import { ActionButton } from "./ActionButton";
 /** Open the Report a problem window from anywhere (the ? menu, Settings, a notice). */
 export const openFeedback = () => window.dispatchEvent(new CustomEvent("gl-feedback"));
 
@@ -131,8 +132,8 @@ function Feedback({ onClose }: { onClose: () => void }) {
               <span><b>{t("reportFile")}:</b> {sent.path}</span>
             </div>
             <div className="row" style={{ justifyContent: "flex-end", gap: 8, flexWrap: "wrap" }}>
-              <button className="btn" onClick={() => api.post("/api/report/show", { name: sent.name })}>{t("reportShowFile")}</button>
-              <button className="btn" onClick={copyAll}>{copied ? t("copied") : t("reportCopy")}</button>
+              <ActionButton className="btn" onClick={() => api.post("/api/report/show", { name: sent.name })}>{t("reportShowFile")}</ActionButton>
+              <ActionButton className="btn" onClick={copyAll}>{copied ? t("copied") : t("reportCopy")}</ActionButton>
               <button className="btn primary" onClick={onClose}>{t("close")}</button>
             </div>
           </>
@@ -149,7 +150,7 @@ function Feedback({ onClose }: { onClose: () => void }) {
             </div>
             <div className="row" style={{ justifyContent: "flex-end", gap: 8 }}>
               <button className="btn" onClick={() => setPreview(false)}>{t("back")}</button>
-              <button className="btn primary" onClick={send} disabled={busy}>{busy ? t("reportWorking") : t("reportSend")}</button>
+              <ActionButton className="btn primary" onClick={send} disabled={busy}>{busy ? t("reportWorking") : t("reportSend")}</ActionButton>
             </div>
           </>
         ) : (

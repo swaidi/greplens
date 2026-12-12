@@ -7,6 +7,7 @@ import { Key, useI18n } from "../i18n";
 import { IconSearch, IconTrash } from "../icons";
 import { openPage } from "./OnlineAI";
 
+import { ActionButton } from "./ActionButton";
 type Finding = { level: "block" | "warn" | "tool"; what: string; where: string };
 type Check = { verdict: "ok" | "warn" | "blocked"; label: "works" | "partly" | "not_usable"; findings: Finding[]; long: boolean };
 type Draft = { draft_id: string; name: string; description: string; source: { kind: string; repo?: string; page?: string; name?: string };
@@ -79,8 +80,8 @@ export default function SkillsSettings() {
                 {t(s === "all" ? "skAllSources" : s === "official" ? "skOfficial" : "skCommunity")}</button>
             ))}
           </div>
-          <button className="btn primary" disabled={query.trim().length < 2 || searching} onClick={find}>
-            <IconSearch />{searching ? t("skSearching") : t("skFindBtn")}</button>
+          <ActionButton className="btn primary" disabled={query.trim().length < 2 || searching} onClick={find}>
+            <IconSearch />{searching ? t("skSearching") : t("skFindBtn")}</ActionButton>
           <span className="grow" />
           <input ref={fileRef} type="file" hidden accept=".md,.txt,.markdown,.zip"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) checkFile(f); e.target.value = ""; }} />
@@ -102,7 +103,7 @@ export default function SkillsSettings() {
             {found.problems.map((p) => (
               <div key={p.source} className="card row wrap small" style={{ background: "var(--soft2)" }}>
                 <span className="grow">{t(p.source === "official" ? "skOfficial" : "skCommunity")}: {p.message}</span>
-                <button className="btn small" onClick={() => openPage(p.browse)}>{t("skOpenBrowser")}</button>
+                <ActionButton className="btn small" onClick={() => openPage(p.browse)}>{t("skOpenBrowser")}</ActionButton>
               </div>
             ))}
             {shown.length === 0 && <span className="muted small">{t("skNoResults")}</span>}
@@ -119,8 +120,8 @@ export default function SkillsSettings() {
                   <span dir="ltr">{r.repo}</span>
                   {!!r.installs && <span>{t("skInstalls", { n: r.installs.toLocaleString() })}</span>}
                   <span className="grow" />
-                  <button className="btn small" onClick={() => openPage(r.page)}>{t("skView")}</button>
-                  <button className="btn small primary" disabled={r.verdict === "blocked" || !!busy} onClick={() => checkRemote(r)}>{t("skCheckAdd")}</button>
+                  <ActionButton className="btn small" onClick={() => openPage(r.page)}>{t("skView")}</ActionButton>
+                  <ActionButton className="btn small primary" disabled={r.verdict === "blocked" || !!busy} onClick={() => checkRemote(r)}>{t("skCheckAdd")}</ActionButton>
                 </div>
               </div>
             ))}
@@ -140,8 +141,8 @@ export default function SkillsSettings() {
           <label className="col"><span>{t("skInstructions")}</span>
             <textarea className="input" rows={6} dir="auto" value={editing.body ?? ""} onChange={(e) => setEditing({ ...editing, body: e.target.value })} /></label>
           <div className="row"><button className="btn" onClick={() => setEditing(null)}>{t("cancel")}</button>
-            <button className="btn primary" disabled={!editing.name?.trim()} onClick={async () => {
-              await api.post("/api/profiles", editing); setEditing(null); load(); }}>{t("save")}</button></div>
+            <ActionButton className="btn primary" disabled={!editing.name?.trim()} onClick={async () => {
+              await api.post("/api/profiles", editing); setEditing(null); load(); }}>{t("save")}</ActionButton></div>
         </div>
       )}
 
@@ -156,8 +157,8 @@ export default function SkillsSettings() {
           <span className="muted small">{p.builtin ? t("builtin") : t("custom")}</span>
           {!p.source && <button className="btn small" onClick={() => setEditing({ ...p, id: p.builtin ? undefined : p.id,
             name: p.builtin ? `${p.name} (custom)` : p.name })}>{t("edit")}</button>}
-          {!p.builtin && <button className="icon-btn" aria-label={t("delete")} onClick={async () => {
-            await api.del(`/api/profiles/${p.id}`); load(); }}><IconTrash /></button>}
+          {!p.builtin && <ActionButton className="icon-btn" aria-label={t("delete")} onClick={async () => {
+            await api.del(`/api/profiles/${p.id}`); load(); }}><IconTrash /></ActionButton>}
         </div>
       ))}
 
@@ -239,7 +240,7 @@ function SkillApproval({ draft, onClose, onAdded }: { draft: Draft; onClose: () 
           {error && <div className="error-box small">{error}</div>}
           <div className="row" style={{ justifyContent: "flex-end" }}>
             <button className="btn" onClick={onClose}>{c.verdict === "blocked" ? t("close") : t("cancel")}</button>
-            {c.verdict !== "blocked" && <button className="btn primary" disabled={c.verdict === "warn" && !agree} onClick={add}>{t("skAdd")}</button>}
+            {c.verdict !== "blocked" && <ActionButton className="btn primary" disabled={c.verdict === "warn" && !agree} onClick={add}>{t("skAdd")}</ActionButton>}
           </div>
         </>)}
         {added && (<>
@@ -255,7 +256,7 @@ function SkillApproval({ draft, onClose, onAdded }: { draft: Draft; onClose: () 
           </div>
           <div className="row" style={{ justifyContent: "flex-end" }}>
             <button className="btn" onClick={onAdded}>{t("skLater")}</button>
-            <button className="btn primary" disabled={!picked.length} onClick={assign}>{t("skUseInWorkspaces")}</button>
+            <ActionButton className="btn primary" disabled={!picked.length} onClick={assign}>{t("skUseInWorkspaces")}</ActionButton>
           </div>
         </>)}
       </div>

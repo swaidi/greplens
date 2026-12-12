@@ -4,6 +4,7 @@ import { useI18n } from "../i18n";
 import { DropMessage, DropOverlay, useFileDrop } from "../filedrop";
 import { IconClose, IconTrash } from "../icons";
 
+import { ActionButton } from "./ActionButton";
 type Instruction = { id: string; name: string; enabled: number; chars: number; text: string };
 
 /** Rules and reference files attached to a workspace; used by Ask, Review and Create. */
@@ -47,7 +48,7 @@ export default function InstructionsDialog({ workspaceId, onClose }: { workspace
                 <button className="btn small" onClick={() => setOpen(open === f.id ? null : f.id)}>{open === f.id ? t("hide") : t("view")}</button>
                 <button className={`toggle ${f.enabled ? "on" : ""}`} aria-pressed={!!f.enabled} aria-label={t("useInstruction")}
                   onClick={async () => { await api.patch(`/api/instructions/${f.id}`, { enabled: !f.enabled }); load(); }} />
-                <button className="icon-btn" aria-label={t("delete")} onClick={async () => { await api.del(`/api/instructions/${f.id}`); load(); }}><IconTrash /></button>
+                <ActionButton className="icon-btn" aria-label={t("delete")} onClick={async () => { await api.del(`/api/instructions/${f.id}`); load(); }}><IconTrash /></ActionButton>
               </div>
               {open === f.id && <pre className="small" dir="auto" style={{ whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto", margin: 0,
                 background: "var(--soft2)", padding: 8, borderRadius: 6 }}>{f.text.slice(0, 6000)}{f.text.length > 6000 ? "\n…" : ""}</pre>}

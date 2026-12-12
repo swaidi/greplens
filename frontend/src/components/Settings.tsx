@@ -12,6 +12,7 @@ import { Update, UpdateOffer } from "./Home";
 import { OnlineSettings } from "./OnlineAI";
 import SkillsSettings from "./SkillsSettings";
 
+import { ActionButton } from "./ActionButton";
 type Hardware = { cpu: string; cores: number; ram_gb: number; dedicated_gpu: string | null; gpus: string[]; measured: Record<string, number> };
 type ModelsInfo = { installed: Record<string, { name: string; path: string; source: string; id?: string }>; existing: Existing[];
   updates: { role: string; new: string; size_gb: number; id: string }[]; engine: Record<string, boolean>;
@@ -114,7 +115,7 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
                         if (!rec) return null;
                         const label = dlLabel(rec.id);
                         return label ? <span className="small">{rec.name}: {label}</span>
-                          : <button className="btn small primary" onClick={() => download(rec.id)}>{t("downloadModel", { n: rec.name, g: rec.size_gb })}</button>;
+                          : <ActionButton className="btn small primary" onClick={() => download(rec.id)}>{t("downloadModel", { n: rec.name, g: rec.size_gb })}</ActionButton>;
                       })()}
                     </span>
                   </div>
@@ -125,7 +126,7 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
                   <span className="col" style={{ gap: 0 }}><strong>{t("unfinishedDownload", { n: u.name })}</strong>
                     <span className="muted small" dir="ltr">{u.folder} · {u.done_gb} GB</span></span>
                   {dlLabel(u.model_id) ? <span className="small">{dlLabel(u.model_id)}</span>
-                    : <button className="btn primary" onClick={() => download(u.model_id, u.folder)}>{t("continueDownload")}</button>}
+                    : <ActionButton className="btn primary" onClick={() => download(u.model_id, u.folder)}>{t("continueDownload")}</ActionButton>}
                 </div>
               ))}
               <div className="card col" style={{ background: "var(--soft2)" }}>
@@ -134,27 +135,27 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
                 <div className="row">
                   <input className="input grow" dir="ltr" placeholder={settings?.models_dir || "D:\\dev\\GrepLens\\Models"} value={scanFolder}
                     onChange={(e) => setScanFolder(e.target.value)} />
-                  <button className="btn" disabled={!scanFolder.trim()} onClick={async () => {
+                  <ActionButton className="btn" disabled={!scanFolder.trim()} onClick={async () => {
                     try {
                       const r = await api.post<{ existing: Existing[] }>("/api/models/scan", { folder: scanFolder });
                       setModels({ ...models, existing: r.existing }); setScanMsg(t("scanResult", { n: r.existing.length }));
                       api.get<Settings>("/api/settings").then(setSettings);
                     } catch (e) { setScanMsg(String(e).replace(/^Error: /, "")); }
-                  }}>{t("scanFolder")}</button>
+                  }}>{t("scanFolder")}</ActionButton>
                 </div>
                 {scanMsg && <span className="small">{scanMsg}</span>}
                 {models.existing.filter((e) => models.installed[roleOf(e)]?.path !== e.path).map((e) => (
                   <div key={e.path} className="row wrap" style={{ justifyContent: "space-between", background: "var(--panel)", padding: "8px 10px", borderRadius: 8 }}>
                     <span className="col" style={{ gap: 0 }}><strong>{e.label}</strong><span className="muted small" dir="ltr">{e.source} · {e.path}</span></span>
-                    <button className="btn small primary" onClick={async () => {
+                    <ActionButton className="btn small primary" onClick={async () => {
                       await api.post("/api/models/reuse", { model_id: e.model_id, path: e.path, source: e.source, ollama_name: e.ollama_name });
                       api.get<ModelsInfo>("/api/models").then(setModels);
-                    }}>{t("useFile")}</button>
+                    }}>{t("useFile")}</ActionButton>
                   </div>
                 ))}
               </div>
               {models.updates.map((u) => <div key={u.role} className="banner" style={{ borderRadius: 10 }}>{t("modelUpdate", { n: u.new, g: u.size_gb })}</div>)}
-              <div className="row wrap"><button className="btn primary" onClick={async () => { await api.patch("/api/settings", { setup_complete: false }); window.location.reload(); }}>{t("runSetup")}</button></div>
+              <div className="row wrap"><ActionButton className="btn primary" onClick={async () => { await api.patch("/api/settings", { setup_complete: false }); window.location.reload(); }}>{t("runSetup")}</ActionButton></div>
             </>
           )}
 
@@ -171,12 +172,12 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
               ))}
               <h3 style={{ fontSize: 15, marginTop: 10 }}>{t("notesView")}</h3>
               {(["split", "margin", "page"] as const).map((v) => (
-                <button key={v} className={`mode-card ${(settings.view ?? "split") === v ? "on" : ""}`} aria-pressed={(settings.view ?? "split") === v}
+                <ActionButton key={v} className={`mode-card ${(settings.view ?? "split") === v ? "on" : ""}`} aria-pressed={(settings.view ?? "split") === v}
                   onClick={() => patch({ view: v })}>
                   <span className="radio" /><span className="col" style={{ gap: 0 }}>
                     <strong>{t(v === "split" ? "viewSplit" : v === "margin" ? "viewMargin" : "viewPage")}</strong>
                     <span className="muted small">{t(v === "split" ? "viewSplitHint" : v === "margin" ? "viewMarginHint" : "viewPageHint")}</span></span>
-                </button>
+                </ActionButton>
               ))}
               <span className="muted small">{t("gesturesHint")}</span>
             </div>
@@ -201,14 +202,14 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
               <div className="row wrap">
                 <input className="input" style={{ flex: "1 1 200px" }} placeholder={t("english")} value={term.en} onChange={(e) => setTerm({ ...term, en: e.target.value })} />
                 <input className="input" style={{ flex: "1 1 200px" }} dir="rtl" placeholder={t("arabic")} value={term.ar} onChange={(e) => setTerm({ ...term, ar: e.target.value })} />
-                <button className="btn primary" disabled={!term.en.trim() || !term.ar.trim()} onClick={async () => {
-                  await api.post("/api/glossary", term); setTerm({ en: "", ar: "" }); api.get<Term[]>("/api/glossary").then(setTerms); }}>{t("addTerm")}</button>
+                <ActionButton className="btn primary" disabled={!term.en.trim() || !term.ar.trim()} onClick={async () => {
+                  await api.post("/api/glossary", term); setTerm({ en: "", ar: "" }); api.get<Term[]>("/api/glossary").then(setTerms); }}>{t("addTerm")}</ActionButton>
               </div>
               <div className="card" style={{ padding: 0 }}>
                 {terms.map((g) => (
                   <div key={g.id} className="row" style={{ padding: "10px 14px", borderBottom: "1px solid var(--line2)" }}>
                     <span className="grow" dir="ltr">{g.en}</span><span className="grow" dir="rtl" style={{ fontWeight: 600 }}>{g.ar}</span>
-                    <button className="icon-btn" aria-label={t("delete")} onClick={async () => { await api.del(`/api/glossary/${g.id}`); setTerms(terms.filter((x) => x.id !== g.id)); }}><IconTrash /></button>
+                    <ActionButton className="icon-btn" aria-label={t("delete")} onClick={async () => { await api.del(`/api/glossary/${g.id}`); setTerms(terms.filter((x) => x.id !== g.id)); }}><IconTrash /></ActionButton>
                   </div>
                 ))}
               </div>
@@ -217,13 +218,13 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
 
           {section === "updates" && settings && (
             <>
-              <button className="mode-card" style={{ justifyContent: "space-between" }} aria-pressed={settings.update_check}
+              <ActionButton className="mode-card" style={{ justifyContent: "space-between" }} aria-pressed={settings.update_check}
                 onClick={() => patch({ update_check: !settings.update_check })}>
                 <span className="col" style={{ gap: 0 }}><strong>{t("checkUpdates")}</strong><span className="muted small">{t("checkUpdatesHint")}</span></span>
                 <span className={`toggle ${settings.update_check ? "on" : ""}`} />
-              </button>
+              </ActionButton>
               <div className="row wrap">
-                <button className="btn" disabled={checking} onClick={async () => {
+                <ActionButton className="btn" disabled={checking} onClick={async () => {
                   setChecking(true); setUpdateMsg(""); setUpdate(null);
                   try {
                     const r = await api.get<Update>("/api/updates?force=true");
@@ -232,7 +233,7 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
                     else setUpdateMsg(t("upToDate"));
                   } catch (e) { setUpdateMsg(String(e).replace(/^Error: /, "")); }
                   setChecking(false);
-                }}>{checking ? t("checking") : t("checkNow")}</button>
+                }}>{checking ? t("checking") : t("checkNow")}</ActionButton>
                 <span className="muted">{updateMsg}</span>
               </div>
               {update && <UpdateOffer update={update} inline onDismiss={() => setUpdate(null)} />}

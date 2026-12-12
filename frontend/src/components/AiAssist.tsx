@@ -3,6 +3,7 @@ import { api } from "../api";
 import { Key, useI18n } from "../i18n";
 import { showError } from "./Feedback";
 
+import { ActionButton } from "./ActionButton";
 type Action = "correct" | "rewrite" | "shorter" | "translate";
 const ACTIONS: Action[] = ["correct", "rewrite", "shorter", "translate"];
 
@@ -77,9 +78,9 @@ export default function AiAssist({ text, documentId, onApply, compact }: {
         {open && (
           <div className="ai-menu" role="menu">
             {ACTIONS.map((a) => (
-              <button key={a} role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => run(a)}>
+              <ActionButton key={a} role="menuitem" onMouseDown={(e) => e.preventDefault()} onClick={() => run(a)}>
                 <strong>{t(`ai_${a}` as Key)}</strong><span className="muted small">{t(`ai_${a}_hint` as Key)}</span>
-              </button>
+              </ActionButton>
             ))}
           </div>
         )}
@@ -95,7 +96,7 @@ export default function AiAssist({ text, documentId, onApply, compact }: {
           {result.warning && <span className="err-text">{result.warning}</span>}
           <div className="row wrap" style={{ gap: 6, justifyContent: "flex-end" }}>
             <button className="btn small" onClick={() => setResult(null)}>{t("aiKeepMine")}</button>
-            <button className="btn small" disabled={!!busy} onClick={() => run(result.action)}>{busy ? t("aiWorking") : t("aiTryAgain")}</button>
+            <ActionButton className="btn small" disabled={!!busy} onClick={() => run(result.action)}>{busy ? t("aiWorking") : t("aiTryAgain")}</ActionButton>
             <button className="btn small primary" onClick={() => { onApply(result.text); setResult(null); }}>{t("aiUseIt")}</button>
           </div>
         </div>

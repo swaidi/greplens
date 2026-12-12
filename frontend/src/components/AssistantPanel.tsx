@@ -7,6 +7,7 @@ import { CategoryPicker } from "./Home";
 import ToolsTab, { MindNode, Question } from "./Tools";
 import CreatePanel from "./CreatePanel";
 
+import { ActionButton } from "./ActionButton";
 type Props = { doc: Doc | null; workspace: Workspace | null; segments: Segment[]; notes: Note[]; activeNote: string | null;
   onJump: (segmentId: string | null, page?: number) => void; reloadNotes: () => void; prefill: { text: string; ts: number } | null;
   page: number; sectionRequest: { segment_ids: string[]; title: string; ts: number } | null; redactCount: number;
@@ -152,12 +153,12 @@ function AskTab({ doc, cats, setCats, onJump, reloadNotes, notes, activeNote, pr
               el.style.height = `${Math.min(el.scrollHeight + 2, Math.max(160, window.innerHeight * 0.45))}px`;
             }}
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} /></label>
-        <button className="btn big primary" disabled={busy || !question.trim()} onClick={send}>{t("send")}</button>
+        <ActionButton className="btn big primary" disabled={busy || !question.trim()} onClick={send}>{t("send")}</ActionButton>
       </div>
       <div className="muted small" style={{ padding: "0 14px 6px" }}>{t("enterHint")}</div>
       {rows.length > 0 && (
-        <button className="btn small" style={{ margin: "0 14px 10px", alignSelf: "flex-start" }}
-          onClick={async () => { if (doc) { await api.del(`/api/documents/${doc.id}/chat`); setRows([]); } }}>{t("clearChat")}</button>
+        <ActionButton className="btn small" style={{ margin: "0 14px 10px", alignSelf: "flex-start" }}
+          onClick={async () => { if (doc) { await api.del(`/api/documents/${doc.id}/chat`); setRows([]); } }}>{t("clearChat")}</ActionButton>
       )}
     </div>
   );
@@ -186,7 +187,7 @@ function AnswerCard({ a, onJump, onSave, onLink }: { a: Answer; onJump: Props["o
       <div className="actions">
         <button className="btn small" onClick={() => onSave(a)}>{t("saveAsNote")}</button>
         {onLink && a.found && <button className="btn small" onClick={() => onLink(a)}>{t("linkToHighlight")}</button>}
-        <button className="btn small" onClick={() => navigator.clipboard?.writeText([a.from_document, a.general_knowledge].filter(Boolean).join("\n\n"))}>{t("copy")}</button>
+        <ActionButton className="btn small" onClick={() => navigator.clipboard?.writeText([a.from_document, a.general_knowledge].filter(Boolean).join("\n\n"))}>{t("copy")}</ActionButton>
       </div>
     </div>
   );
@@ -315,8 +316,8 @@ function ReviewTab({ doc, workspace, cats, setCats, onJump, reloadNotes }: TabPr
         )}
       </div>
       <div className="col">
-        <button className="btn big primary" disabled={!!running || (isChecklist && !checklist.trim()) || (mode === "instruction" && !instruction.trim()) || (mode === "compare" && !compareWith)}
-          onClick={run}>{t("runReview")}</button>
+        <ActionButton className="btn big primary" disabled={!!running || (isChecklist && !checklist.trim()) || (mode === "instruction" && !instruction.trim()) || (mode === "compare" && !compareWith)}
+          onClick={run}>{t("runReview")}</ActionButton>
         <span className="muted small" style={{ textAlign: "center" }}>{t("estimate")}</span>
       </div>
       {error && <EngineError message={error} />}
@@ -326,9 +327,9 @@ function ReviewTab({ doc, workspace, cats, setCats, onJump, reloadNotes }: TabPr
             <div className="row" style={{ justifyContent: "space-between" }}>
               <strong>{review.status === "done" ? t("reviewDone") : review.status === "paused" ? t("reviewPaused") :
                 review.status === "error" ? t("error") : t("reviewing", { p: Math.min(review.position + 1, review.total || 1), t: review.total || "…" })}</strong>
-              {running && <button className="btn small" onClick={() => api.post(`/api/reviews/${review.id}/pause`).then(() => setReview({ ...review, status: "pausing" }))}>{t("pause")}</button>}
-              {(review.status === "paused" || review.status === "error") && <button className="btn small"
-                onClick={() => api.post(`/api/reviews/${review.id}/resume`).then(() => setReview({ ...review, status: "running" }))}>{t("resume")}</button>}
+              {running && <ActionButton className="btn small" onClick={() => api.post(`/api/reviews/${review.id}/pause`).then(() => setReview({ ...review, status: "pausing" }))}>{t("pause")}</ActionButton>}
+              {(review.status === "paused" || review.status === "error") && <ActionButton className="btn small"
+                onClick={() => api.post(`/api/reviews/${review.id}/resume`).then(() => setReview({ ...review, status: "running" }))}>{t("resume")}</ActionButton>}
             </div>
             <div className="bar"><div style={{ width: `${review.total ? (review.position / review.total) * 100 : 3}%` }} /></div>
             {review.status === "error" && <span className="small" style={{ color: "var(--danger-text)" }}>{review.message}</span>}
@@ -346,7 +347,7 @@ function ReviewTab({ doc, workspace, cats, setCats, onJump, reloadNotes }: TabPr
               {f.recommendation && <div className="small" dir="auto"><strong>{t("recommendation")}:</strong> {f.recommendation}</div>}
               <div className="row" style={{ gap: 6 }}>
                 <button className="btn soft small" onClick={() => onJump(f.segment_id, f.page)}>{t("jump")}</button>
-                <button className="btn small" onClick={() => saveFinding(f)}>{t("saveAsNote")}</button>
+                <ActionButton className="btn small" onClick={() => saveFinding(f)}>{t("saveAsNote")}</ActionButton>
               </div>
             </div>
           ))}

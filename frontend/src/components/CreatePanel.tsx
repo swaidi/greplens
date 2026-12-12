@@ -4,6 +4,7 @@ import { Key, useI18n } from "../i18n";
 import { IconClose, IconDownload } from "../icons";
 import type { Job } from "./Tools";
 
+import { ActionButton } from "./ActionButton";
 type Cite = { document_id: string; document: string; location: string; page: number; segment_id: string };
 type JumpDoc = (documentId: string, segmentId: string | null, page?: number) => void;
 type Kind = "briefing" | "study_guide" | "flashcards" | "comparison" | "timeline" | "mindmap" | "literature_review" | "slides";
@@ -116,7 +117,7 @@ export default function CreatePanel({ workspace, onJumpDoc }: { workspace: Works
         {meta.digest && <span className="muted small">{depth === "quick" ? t("quickHint") : t("thoroughHint")}</span>}
       </div>
 
-      <button className="btn big primary" disabled={!canRun} onClick={run}>{t("createRun", { o: t(meta.label) })}</button>
+      <ActionButton className="btn big primary" disabled={!canRun} onClick={run}>{t("createRun", { o: t(meta.label) })}</ActionButton>
       {error && <div className="error-box small">{error}</div>}
       {job && (
         <div className="card col" style={{ padding: "10px 12px", gap: 8 }}>
@@ -124,7 +125,7 @@ export default function CreatePanel({ workspace, onJumpDoc }: { workspace: Works
             <>
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <span className="small">{job.message || t("working")}</span>
-                <button className="btn small" onClick={() => api.post(`/api/jobs/${job.id}/cancel`).then(load)}>{t("stop")}</button>
+                <ActionButton className="btn small" onClick={() => api.post(`/api/jobs/${job.id}/cancel`).then(load)}>{t("stop")}</ActionButton>
               </div>
               <div className="bar"><div style={{ width: `${Math.max(3, job.progress * 100)}%` }} /></div>
             </>

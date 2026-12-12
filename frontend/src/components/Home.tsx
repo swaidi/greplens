@@ -11,6 +11,7 @@ import PenTest from "./PenTest";
 import type { View } from "../App";
 import { HelpButton } from "./Tour";
 
+import { ActionButton } from "./ActionButton";
 export type Update = { checked?: boolean; available?: boolean; latest?: string; asset?: string | null; error?: string; current?: string };
 type Install = { status: string; done: number; total: number; message: string };
 
@@ -33,7 +34,7 @@ export function UpdateOffer({ update, onDismiss, inline = false }: { update: Upd
       <span className="grow"><strong>{t("updateAvailable", { v: update.latest ?? "" })}</strong></span>
       {!inst && (
         <div className="row">
-          <button className="btn primary" disabled={!update.asset} onClick={start}>{t("updateNow")}</button>
+          <ActionButton className="btn primary" disabled={!update.asset} onClick={start}>{t("updateNow")}</ActionButton>
           <button className="btn" onClick={() => { api.post("/api/updates/later"); onDismiss?.(); }}>{t("remindLater")}</button>
         </div>
       )}
@@ -48,7 +49,7 @@ export function UpdateOffer({ update, onDismiss, inline = false }: { update: Upd
       {inst && inst.status === "opened-win" && <span className="small">{t("updOpenedWin")}</span>}
       {inst && inst.status === "error" && (
         <span className="small" style={{ color: "var(--danger-text)" }}>{inst.message}
-          <button className="btn small" style={{ marginInlineStart: 8 }} onClick={start}>{t("retry")}</button></span>
+          <ActionButton className="btn small" style={{ marginInlineStart: 8 }} onClick={start}>{t("retry")}</ActionButton></span>
       )}
     </div>
   );
@@ -206,7 +207,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
             </label>
             <div className="row" style={{ justifyContent: "flex-end" }}>
               <button className="btn" onClick={() => setCreating(false)}>{t("cancel")}</button>
-              <button className="btn primary" disabled={!name.trim()} onClick={create}>{t("create")}</button>
+              <ActionButton className="btn primary" disabled={!name.trim()} onClick={create}>{t("create")}</ActionButton>
             </div>
           </div>
         </div>
@@ -219,7 +220,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
             <p className="small" style={{ margin: 0 }}>{t("deleteWorkspaceWarn")}</p>
             <div className="row" style={{ justifyContent: "flex-end" }}>
               <button className="btn" onClick={() => setConfirmDelete(null)}>{t("cancel")}</button>
-              <button className="btn danger" onClick={() => removeMany(confirmDelete)}>{t("deletePermanently")}</button>
+              <ActionButton className="btn danger" onClick={() => removeMany(confirmDelete)}>{t("deletePermanently")}</ActionButton>
             </div>
           </div>
         </div>
