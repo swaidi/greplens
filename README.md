@@ -3,9 +3,9 @@
 Offline document review, Q&A and annotation with local AI models. Arabic and English.
 
 GrepLens reads PDF, Word, Excel, PowerPoint and text files; answers questions with exact citations;
-runs category-based reviews (Legal, Engineering, Students, Technology, General, or your own);
+reviews them with skills (General, Student Researcher, Legal, Engineering, Technical, or your own);
 and lets you highlight, underline and add margin notes. By default everything runs on your own computer
-and no document leaves it; a workspace can optionally use a cloud AI (Claude, OpenAI or Gemini) instead.
+and no document leaves it; you can choose an online AI (Claude, ChatGPT, Gemini or OpenRouter) with your own key instead.
 
 ## Features
 
@@ -13,9 +13,9 @@ and no document leaves it; a workspace can optionally use a cloud AI (Claude, Op
   built-in GrepAll OCR (English and Arabic) only when a page has no text layer.
 - **Exact locations:** volume, article, clause, paragraph and page for every citation and finding
   (Word files show an approximate page, because Word has no fixed pages).
-- **Ask:** Category mode (document facts plus separately labelled general knowledge) or Doc Only mode
+- **Ask:** Skill mode (document facts plus separately labelled general knowledge) or Doc Only mode
   (strictly from the document, or "Not found in the document"). Follow-up questions keep context.
-- **Review (LangGraph):** open-ended by category (two can be combined), a fixed checklist, or a specific
+- **Review (LangGraph):** open-ended with up to three skills, a fixed checklist, or a specific
   instruction. Each finding is verified against the real text before it is shown; rule checks flag
   placeholders left blank, cross-references to missing clauses, and amounts stated more than once.
   Reviews run in the background and can be paused and resumed. More modes: **one check at a time**
@@ -28,9 +28,9 @@ and no document leaves it; a workspace can optionally use a cloud AI (Claude, Op
   to its source; each output exports to Word.
 - **Workspace instructions:** attach rules or reference files (.txt, .md, .docx, .pdf); Ask, Review and Create
   follow them. With the local AI only the most relevant parts are used; a cloud AI receives the whole file.
-- **AI providers (optional):** Settings > AI Providers. Keys are stored in the system's secure store
-  (Windows Credential Manager), never in GrepLens files or packages. Each workspace chooses Local AI (default)
-  or a provider; search stays local, and Claude uses prompt caching.
+- **Online AI (optional):** with your own key. On Windows, keys are kept in Credential Manager; on Linux, in a file
+  that only your account can open (not encrypted). Keys are never put in packages. Search always stays local, and a
+  workspace marked "Keep on this computer" never goes online.
 - **Mark up:** highlight or underline in five colors, margin notes with categories (Risk, Query,
   Clarification, Action, Info), Open/Resolved status and tags. Notes carry over to a revised version.
 - **Translate:** select a word or phrase, then right-click or use the toolbar. Arabic ↔ English with the
@@ -42,6 +42,8 @@ and no document leaves it; a workspace can optionally use a cloud AI (Claude, Op
 - **Interface:** English by default, Arabic with full right-to-left layout. Daily update check.
 
 ## Architecture
+
+Names used in the code are in `GLOSSARY.md`; the reasons behind lasting decisions are in `docs/adr`.
 
 | Part | Technology |
 |---|---|
