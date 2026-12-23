@@ -7,10 +7,14 @@ import { ActionButton } from "./ActionButton";
 export type OnlineStatus = {
   source: "local" | "online"; provider: string | null; provider_name: string | null;
   models: { fast?: string; review?: string }; available_models: string[]; key_hint: string;
+  key_locked: boolean; key_storage: "windows" | "keyring" | "file";
   usage: { input: number; output: number; cost: number; requests: number; unpriced?: number };
   last_error: { message: string; can_use_local: boolean } | null;
   providers: Record<string, { name: string; company: string; key_url: string; steps: string[]; free_tier: boolean; key_prefixes: string[] }>;
 };
+
+/** Where the key is kept decides what the privacy note may promise. */
+const STORAGE_TEXT = { windows: "onlinePrivacy", keyring: "onlinePrivacyKeyring", file: "onlinePrivacyFile" } as const;
 
 let statusCall: Promise<OnlineStatus> | null = null;
 export const onlineStatus = (fresh = false) => {
@@ -141,7 +145,7 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
         </div>
       </label>
       {error && <div className="error-box">{error}</div>}
-      <span className="muted small">{t(navigator.userAgent.includes("Windows") ? "onlinePrivacy" : "onlinePrivacyLinux")}</span>
+      <span className="muted small">{t(STORAGE_TEXT[status.key_storage])}</span>
     </div>
   );
 }
@@ -164,7 +168,7 @@ export function OnlineSettings() {
           <div className="row wrap" style={{ justifyContent: "space-between" }}>
             <span className="row"><ProviderMark id={status.provider} /><span className="col" style={{ gap: 0 }}>
               <strong>{t("connectedTo", { s: status.provider_name ?? "" })}</strong>
-              <span className="muted small" dir="ltr">{status.key_hint}</span></span></span>
+              {status.key_locked ? <span className="muted small">{t("keyLocked")}</span> : <span className="muted small" dir="ltr">{status.key_hint}</span>}</span></span>
             <span className="row">
               <button className="btn" onClick={() => setChanging(!changing)}>{t("changeKey")}</button>
               <ActionButton className="btn" onClick={async () => { setStatus(await api.post<OnlineStatus>("/api/ai/online/disconnect")); setChanging(false); }}>

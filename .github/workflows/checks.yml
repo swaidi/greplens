@@ -39,6 +39,11 @@ jobs:
         run: ruff check .
       - name: Tests
         run: python -m pytest -q tests
+      - name: Tests with a real system keyring
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q gnome-keyring dbus
+          GREPLENS_TEST_KEYRING=1 dbus-run-session -- python -m pytest -q tests/test_keyring.py
 
   interface:
     name: Interface

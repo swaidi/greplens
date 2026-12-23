@@ -45,6 +45,8 @@ certifi==2026.11.20
     #   kubernetes
     #   langchain-core
     #   requests
+cffi==2.1.1 ; platform_python_implementation != 'PyPy' and sys_platform == 'linux'
+    # via cryptography
 charset-normalizer==3.5.3
     # via requests
 chromadb==1.5.9
@@ -64,6 +66,8 @@ colorama==0.4.6
     #   griffecli
     #   tqdm
     #   typer
+cryptography==51.0.1 ; sys_platform == 'linux'
+    # via secretstorage
 dataclasses-json==0.6.7
     # via llama-index-core
 defusedxml==0.7.1
@@ -152,6 +156,8 @@ idna==3.22
     #   yarl
 importlib-resources==7.1.0
     # via chromadb
+jeepney==0.9.0 ; sys_platform == 'linux'
+    # via secretstorage
 jinja2==3.1.6
     # via banks
 joblib==1.6.0
@@ -309,6 +315,8 @@ psutil==7.2.2
     #   pymupdf
 pybase64==1.5.2
     # via chromadb
+pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy' and sys_platform == 'linux'
+    # via cffi
 pydantic==2.14.4
     # via
     #   -r requirements.in
@@ -396,6 +404,8 @@ rpds-py==2026.9.1
     # via
     #   jsonschema
     #   referencing
+secretstorage==3.5.0 ; sys_platform == 'linux'
+    # via -r requirements.in
 setuptools==84.2.1
     # via llama-index-core
 shellingham==1.5.4
