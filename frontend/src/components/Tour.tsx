@@ -112,7 +112,7 @@ export default function Tour({ firstRun, onSeen }: { firstRun: boolean; onSeen: 
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }); // eslint-disable-line react-hooks/exhaustive-deps
+  });  
 
   if (!open) return null;
 

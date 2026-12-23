@@ -132,8 +132,8 @@ _TOOL = [
      "Relies on tools GrepLens does not provide"),
 ]
 _HIDDEN_TAGS = re.compile("[\U000E0000-\U000E007F]")
-_BIDI = re.compile("[‪-‮⁦-⁩]")
-_ZERO_WIDTH = re.compile("[​⁠-⁤]")
+_BIDI = re.compile("[\u202A-\u202E\u2066-\u2069]")
+_ZERO_WIDTH = re.compile("[\u200B\u2060-\u2064]")
 _BASE64 = re.compile(r"[A-Za-z0-9+/]{220,}={0,2}")
 _HTML_COMMENT = re.compile(r"<!--(.*?)-->", re.S)
 

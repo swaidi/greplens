@@ -33,7 +33,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
   // with online AI only the small search model is needed here; offer the others unticked
   useEffect(() => {
     if (online?.source === "online" && info) setPicked(Object.fromEntries(info.manifest.map((m) => [m.id, m.role === "embed"])));
-  }, [online?.source, info, hw]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [online?.source, info, hw]);  
 
   useEffect(() => {
     api.get<Hardware>("/api/hardware").then((h) => {

@@ -828,7 +828,7 @@ def test_skill_check_labels_and_blocks():
     assert t["verdict"] == "warn" and t["label"] == "partly"
     only_tools = skills.check({**skills.parse("# Fill forms\nRun `python scripts/fill.py form.pdf`.\n"), "scripts": ["scripts/fill.py"]})
     assert only_tools["label"] == "not_usable"
-    arabic = skills.parse("# مراجعة\nراجع البنود‏ بعناية وحدد المخاطر في كل بند من بنود العقد بوضوح.\n" * 5)
+    arabic = skills.parse("# مراجعة\nراجع البنود\u200f بعناية وحدد المخاطر في كل بند من بنود العقد بوضوح.\n" * 5)
     assert skills.check(arabic)["verdict"] == "ok"  # right-to-left marks in Arabic text are normal
 
 
@@ -1104,7 +1104,7 @@ def test_workspace_list_counts(client, workspace, pdf_doc):
     client.post("/api/notes", json={"document_id": pdf_doc["id"], "body": "count me"})
     rows = {w["id"]: w for w in client.get("/api/workspaces").json()}
     for ws_id, w in rows.items():
-        n = lambda sql: db.query(sql, (ws_id,))[0]["n"]  # noqa: E731
+        n = lambda sql, ws_id=ws_id: db.query(sql, (ws_id,))[0]["n"]  # noqa: E731
         assert w["documents"] == n("SELECT COUNT(*) AS n FROM documents WHERE workspace_id = ?")
         assert w["notes"] == n("SELECT COUNT(*) AS n FROM notes WHERE workspace_id = ?")
         assert w["findings"] == n("SELECT COUNT(*) AS n FROM findings f JOIN documents d ON d.id = f.document_id "

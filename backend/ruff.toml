@@ -1,0 +1,15 @@
+# Linter for the back end: rules that find real mistakes, not style preferences.
+target-version = "py312"
+line-length = 180
+
+[lint]
+select = [
+  "E9",   # code that cannot run
+  "F",    # unused or undefined names
+  "B",    # patterns that often hide a bug
+  "PLE",  # errors, including hidden characters in the code
+]
+ignore = [
+  "B008",  # FastAPI declares request files this way
+  "B905",  # zip() of lists built together
+]

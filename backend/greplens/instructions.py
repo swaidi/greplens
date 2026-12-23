@@ -110,7 +110,7 @@ def for_prompt(workspace_id: str | None, task_text: str = "", skill_ids: list[st
                 scored.append((overlap, -i, f["name"], part))
         scored.sort(reverse=True)
         chosen, used = [], 0
-        for overlap, _i, name, part in scored:
+        for _overlap, _i, name, part in scored:
             if used + len(part) > budget:
                 continue
             chosen.append(f"[{name}]\n{part.strip()}")

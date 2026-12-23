@@ -93,7 +93,7 @@ def check(path: Path, segments: list[dict]) -> list[dict]:
 
     # 2. empty paragraphs used for spacing (two or more in a row)
     runs, count = [], 0
-    for i, p in enumerate(paragraphs):
+    for p in paragraphs:
         if _is_empty(p):
             count += 1
             continue
