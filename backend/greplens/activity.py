@@ -95,7 +95,8 @@ def purpose(host: str, path: str) -> str:
         return "Skill search"
     if h.endswith("huggingface.co") or h.endswith("hf.co"):
         return "Model download"
-    if h in ("api.anthropic.com", "api.openai.com", "openrouter.ai", "generativelanguage.googleapis.com"):
+    from . import online, providers
+    if h in providers.HOSTS or h == online.custom_host():
         return "Online AI"
     if h.endswith("github.com"):
         return "GitHub"

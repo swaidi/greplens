@@ -5,14 +5,14 @@ import { Key, useI18n } from "../i18n";
 
 import { ActionButton } from "./ActionButton";
 /** A provider the user connected with a key. One of them is active: the one that questions and reviews go to. */
-export type Connection = { id: string; name: string; tested: boolean; active: boolean; key_hint: string; key_locked: boolean;
+export type Connection = { id: string; name: string; address: string; tested: boolean; active: boolean; key_hint: string; key_locked: boolean;
   models: { fast?: string; review?: string }; available_models: string[] };
 export type OnlineStatus = {
   source: "local" | "online"; provider: string | null; provider_name: string | null; connections: Connection[];
   key_storage: "windows" | "keyring" | "file";
   usage: { input: number; output: number; cost: number; requests: number; unpriced?: number };
   last_error: { message: string; can_use_local: boolean } | null;
-  providers: Record<string, { name: string; company: string; key_url: string; steps: string[]; free_tier: boolean; tested: boolean; key_prefixes: string[] }>;
+  providers: Record<string, { name: string; company: string; key_url: string; steps: string[]; free_tier: boolean; tested: boolean; own_address: boolean; key_prefixes: string[] }>;
 };
 
 /** Where the key is kept decides what the privacy note may promise. */
@@ -96,13 +96,16 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
   const keyBox = useRef<HTMLInputElement>(null);
   const p = provider ? status.providers[provider] : null;
 
+  const connectedText = (s: OnlineStatus, id: string | null) => {
+    const added = s.connections.find((c) => c.id === id) ?? s.connections.find((c) => c.active);
+    return t(added?.active ? "connectedReady" : "connectedNotUsed", { s: added?.name ?? "" });
+  };
   const connect = async (value = key) => {
     if (!value.trim() || busy) return;
     setBusy(true); setError("");
     try {
       const s = await api.post<OnlineStatus>("/api/ai/online/connect", { key: value, provider });
-      const added = s.connections.find((c) => c.id === (provider ?? detect(value))) ?? s.connections.find((c) => c.active);
-      setDone(t(added?.active ? "connectedReady" : "connectedNotUsed", { s: added?.name ?? "" })); setKey("");
+      setDone(connectedText(s, provider ?? detect(value))); setKey("");
       onConnected(s);
     } catch (e) { setError(String(e).replace(/^Error: /, "")); }
     setBusy(false);
@@ -131,12 +134,13 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
           <button key={k} className={`provider ${provider === k ? "on" : ""}`} aria-pressed={provider === k}
             onClick={() => { setProvider(k); setError(""); setTimeout(() => keyBox.current?.focus(), 50); }}>
             <ProviderMark id={k} />
-            <span className="col" style={{ gap: 0, textAlign: "start" }}><strong>{status.providers[k].name}</strong>
-              <span className="muted small">{status.providers[k].company}</span></span>
+            <span className="col" style={{ gap: 0, textAlign: "start" }}><strong>{status.providers[k].own_address ? t("customAddress") : status.providers[k].name}</strong>
+              <span className="muted small">{status.providers[k].own_address ? t("customHint") : status.providers[k].company}</span></span>
             {status.connections.some((c) => c.id === k) && <span className="pill ok" style={{ marginInlineStart: "auto" }}>{t("connected")}</span>}
           </button>
         ))}
       </div>
+      {p?.own_address ? <CustomConnect onConnected={(s) => { onConnected(s); setDone(connectedText(s, provider)); }} /> : <>
       {p && (
         <>
           <ol className="key-steps">
@@ -172,7 +176,48 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
         </div>
       </label>
       {error && <div className="error-box">{error}</div>}
+      </>}
       <span className="muted small">{t(STORAGE_TEXT[status.key_storage])}</span>
+    </div>
+  );
+}
+
+/** An address of the user's own: checked and shown exactly, and contacted only after the user confirms it. */
+function CustomConnect({ onConnected }: { onConnected: (s: OnlineStatus) => void }) {
+  const { t } = useI18n();
+  const [form, setForm] = useState({ address: "", key: "", model: "" });
+  const [checked, setChecked] = useState<{ address: string; network: "this" | "private" | "internet" } | null>(null);
+  const [error, setError] = useState("");
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => { setForm({ ...form, [k]: e.target.value }); setChecked(null); setError(""); };
+  const attempt = async (work: () => Promise<void>) => {
+    setError("");
+    try { await work(); } catch (e) { setError(String(e).replace(/^Error: /, "")); }
+  };
+  const check = () => attempt(async () => setChecked(await api.post("/api/ai/online/check-address", { address: form.address })));
+  const connect = () => attempt(async () => onConnected(await api.post<OnlineStatus>("/api/ai/online/connect",
+    { provider: "custom", address: form.address, confirmed: checked?.address, key: form.key, model: form.model })));
+  const field = (k: keyof typeof form, label: Key, placeholder: string, type = "text") => (
+    <label className="col" style={{ gap: 4 }}><strong className="small">{t(label)}</strong>
+      <input className="input" dir={form[k] ? "ltr" : undefined} type={type} autoComplete="off" spellCheck={false} placeholder={placeholder} value={form[k]} onChange={set(k)} /></label>
+  );
+  return (
+    <div className="col custom-connect" style={{ gap: 12 }}>
+      <span className="muted small">{t("customIntro")}</span>
+      {field("address", "customAddress", "https://ai.example.com/v1")}
+      {field("key", "customKey", t("customKeyHint"), "password")}
+      {field("model", "customModel", t("customModelHint"))}
+      {!checked && <div><ActionButton className="btn primary" disabled={!form.address.trim()} onClick={check}>{t("next")}</ActionButton></div>}
+      {checked && (
+        <div className="card col" role="alert" style={{ gap: 8, borderColor: "var(--accent)" }}>
+          <strong>{t("customConfirm")}</strong>
+          <span dir="ltr" style={{ fontWeight: 700, wordBreak: "break-all", textAlign: "start" }}>{checked.address}</span>
+          <span className="small">{t(({ this: "customThis", private: "customPrivate", internet: "customInternet" } as const)[checked.network])}
+            {checked.address.startsWith("http:") && checked.network === "private" ? ` ${t("customHttp")}` : ""}</span>
+          <div className="row"><ActionButton className="btn primary" onClick={connect}>{t("customYes")}</ActionButton>
+            <button className="btn" onClick={() => setChecked(null)}>{t("cancel")}</button></div>
+        </div>
+      )}
+      {error && <div className="error-box">{error}</div>}
     </div>
   );
 }
@@ -229,13 +274,13 @@ function ConnectionCard({ c, online, onChange, onChangeKey, children }: { c: Con
     <div className="card col connection" style={{ gap: 10, borderColor: inUse ? "var(--accent)" : undefined }}>
       <div className="row wrap" style={{ justifyContent: "space-between" }}>
         <span className="row"><ProviderMark id={c.id} /><span className="col" style={{ gap: 0 }}>
-          <span className="row" style={{ gap: 6 }}><strong>{c.name}</strong>
+          <span className="row" style={{ gap: 6 }}><strong>{c.id === "custom" ? t("customAddress") : c.name}</strong>
             {inUse && <span className="pill ok">{t("inUse")}</span>}
             {!c.tested && <span className="pill">{t("notTested")}</span>}</span>
-          {c.key_locked ? <span className="muted small">{t("keyLocked")}</span> : <span className="muted small" dir="ltr">{c.key_hint}</span>}</span></span>
+          {c.key_locked ? <span className="muted small">{t("keyLocked")}</span> : <span className="muted small" dir="ltr">{c.address || c.key_hint}</span>}</span></span>
         <span className="row">
           {!inUse && <ActionButton className="btn primary" onClick={() => send(api.post<OnlineStatus>("/api/ai/online/use", { provider: c.id }))}>{t("useThis")}</ActionButton>}
-          <button className="btn" onClick={onChangeKey}>{t("changeKey")}</button>
+          <button className="btn" onClick={onChangeKey}>{t(c.id === "custom" ? "changeAddress" : "changeKey")}</button>
           <ActionButton className="btn" onClick={() => send(api.post<OnlineStatus>("/api/ai/online/disconnect", { provider: c.id }))}>{t("disconnect")}</ActionButton>
         </span>
       </div>
@@ -285,8 +330,8 @@ export function OnlineProblem() {
 
 function ProviderMark({ id }: { id: string }) {
   const color = { anthropic: "#C96442", openai: "#10A37F", gemini: "#4285F4", openrouter: "#6467F2",
-    deepseek: "#4D6BFE", groq: "#D9480F", xai: "#1F2328", mistral: "#E8590C" }[id] ?? "#888";
-  const letter = { anthropic: "C", openai: "G", gemini: "G", openrouter: "O", deepseek: "D", groq: "Gq", xai: "x", mistral: "M" }[id] ?? "?";
+    deepseek: "#4D6BFE", groq: "#D9480F", xai: "#1F2328", mistral: "#E8590C", custom: "#5C6B73" }[id] ?? "#888";
+  const letter = { anthropic: "C", openai: "G", gemini: "G", openrouter: "O", deepseek: "D", groq: "Gq", xai: "x", mistral: "M", custom: "+" }[id] ?? "?";
   return <span className="provider-mark" style={{ background: color }} aria-hidden="true">{letter}</span>;
 }
 

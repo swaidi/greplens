@@ -538,7 +538,16 @@ def online_status():
 @app.post("/api/ai/online/connect")
 def online_connect(body: dict):
     try:
-        return online.connect(str(body.get("key", "")), body.get("provider"))
+        return online.connect(str(body.get("key", "")), body.get("provider"), base=str(body.get("address", "")),
+                              confirmed=str(body.get("confirmed", "")), model=str(body.get("model", "")).strip())
+    except online.OnlineError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.post("/api/ai/online/check-address")
+def online_check_address(body: dict):
+    try:
+        return online.check_address(str(body.get("address", "")))
     except online.OnlineError as exc:
         raise HTTPException(422, str(exc)) from exc
 
