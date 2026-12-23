@@ -300,7 +300,7 @@ def update_progress():
 # ------------------------------------------------------------------ workspaces and documents
 class WorkspaceBody(BaseModel):
     name: str
-    categories: list[str] = []   # skill ids (named "categories" before 0.3.0)
+    skills: list[str] = []
     local_only: bool = False
 
 
@@ -317,7 +317,7 @@ def list_workspaces():
 
 @app.post("/api/workspaces")
 def create_workspace(body: WorkspaceBody):
-    return db.insert("workspaces", {"name": body.name.strip() or "Untitled", "categories": body.categories[:3],
+    return db.insert("workspaces", {"name": body.name.strip() or "Untitled", "skills": body.skills[:3],
                                     "local_only": 1 if body.local_only else 0, "created": db.now(), "updated": db.now()})
 
 
@@ -337,7 +337,7 @@ def delete_workspaces(body: DeleteMany):
 @app.patch("/api/workspaces/{ws_id}")
 def update_workspace(ws_id: str, body: dict):
     _must("workspaces", ws_id)
-    db.update("workspaces", ws_id, {k: v for k, v in body.items() if k in ("name", "categories", "local_only")} | {"updated": db.now()})
+    db.update("workspaces", ws_id, {k: v for k, v in body.items() if k in ("name", "skills", "local_only")} | {"updated": db.now()})
     return db.get("workspaces", ws_id)
 
 
@@ -621,13 +621,13 @@ def delete_note(note_id: str):
 class AskBody(BaseModel):
     question: str
     mode: str = "category"
-    categories: list[str] = []
+    skills: list[str] = []
 
 
 @app.post("/api/documents/{doc_id}/ask")
 def ask(doc_id: str, body: AskBody):
     _ready(doc_id)
-    return qa.ask(doc_id, body.question, body.mode, body.categories)
+    return qa.ask(doc_id, body.question, body.mode, body.skills)
 
 
 @app.get("/api/documents/{doc_id}/chat")
@@ -642,7 +642,7 @@ def clear_chat(doc_id: str):
 
 
 class ReviewBody(BaseModel):
-    categories: list[str] = []
+    skills: list[str] = []
     mode: str = "open"              # open | checklist | checklist_items | instruction | compare
     checklist: list[str] = []
     instruction: str = ""

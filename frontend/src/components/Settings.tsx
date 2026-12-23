@@ -21,7 +21,7 @@ type ModelsInfo = { installed: Record<string, { name: string; path: string; sour
 type DlProgress = { items: Record<string, { status: string; done_bytes: number; total: number; message: string }> };
 type Settings = { theme?: Theme; view?: "split" | "margin" | "page"; language: string; update_check: boolean; author: string; models_dir: string; engine: string };
 type Term = { id: string; en: string; ar: string };
-const SECTIONS: Key[] = ["aiService", "deviceModels", "appearance", "language", "reviewCategories", "glossary", "notificationsSet",
+const SECTIONS: Key[] = ["aiService", "deviceModels", "appearance", "language", "skillsSet", "glossary", "notificationsSet",
   "privacyNetwork", "activityLog", "updates", "about"];
 const roleOf = (e: Existing) => (e as Existing & { role?: string }).role ?? "";
 const ROLE: Record<string, Key> = { fast: "feat_qa", review: "feat_review", embed: "feat_search" };
@@ -194,7 +194,7 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
             </div>
           )}
 
-          {section === "reviewCategories" && <SkillsSettings />}
+          {section === "skillsSet" && <SkillsSettings />}
 
           {section === "glossary" && (
             <>

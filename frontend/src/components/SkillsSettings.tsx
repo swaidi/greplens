@@ -66,8 +66,8 @@ export default function SkillsSettings() {
     <div className="col" style={{ gap: 14, position: "relative" }} {...drop.props}>
       <DropOverlay active={drop.active} label={t("skDropHere")} />
       <DropMessage message={drop.message} />
-      <h2 style={{ fontSize: 20 }}>{t("reviewCategories")}</h2>
-      <p className="muted" style={{ margin: 0 }}>{t("categoriesHint")}</p>
+      <h2 style={{ fontSize: 20 }}>{t("skillsSet")}</h2>
+      <p className="muted" style={{ margin: 0 }}>{t("skillsHint")}</p>
 
       <div className="card col" style={{ gap: 10 }}>
         <strong>{t("skFind")}</strong>
@@ -86,7 +86,7 @@ export default function SkillsSettings() {
           <input ref={fileRef} type="file" hidden accept=".md,.txt,.markdown,.zip"
             onChange={(e) => { const f = e.target.files?.[0]; if (f) checkFile(f); e.target.value = ""; }} />
           <button className="btn" onClick={() => fileRef.current?.click()} title={t("skDropHere")}>{t("skFromFile")}</button>
-          <button className="btn" onClick={() => setEditing({ name: "", name_ar: "", focus: [], body: "" })}>{t("newCategory")}</button>
+          <button className="btn" onClick={() => setEditing({ name: "", name_ar: "", focus: [], body: "" })}>{t("newSkill")}</button>
         </div>
         <span className="muted small">{t("skSourcesNote")}</span>
         {error && <div className="error-box small">{error}</div>}
@@ -193,8 +193,8 @@ function SkillApproval({ draft, onClose, onAdded }: { draft: Draft; onClose: () 
   const assign = async () => {
     if (!added) return;
     for (const ws of workspaces.filter((w) => picked.includes(w.id))) {
-      const cats = [...ws.categories.filter((x) => x !== added.id), added.id].slice(-3);
-      await api.patch(`/api/workspaces/${ws.id}`, { categories: cats });
+      const skills = [...ws.skills.filter((x) => x !== added.id), added.id].slice(-3);
+      await api.patch(`/api/workspaces/${ws.id}`, { skills });
     }
     onAdded();
   };
@@ -250,7 +250,7 @@ function SkillApproval({ draft, onClose, onAdded }: { draft: Draft; onClose: () 
               <label key={w.id} className="row small" style={{ gap: 8 }}>
                 <input type="checkbox" checked={picked.includes(w.id)}
                   onChange={() => setPicked(picked.includes(w.id) ? picked.filter((x) => x !== w.id) : [...picked, w.id])} />
-                <span>{w.name}{w.categories.length >= 3 ? ` · ${t("skReplacesOldest")}` : ""}</span></label>
+                <span>{w.name}{w.skills.length >= 3 ? ` · ${t("skReplacesOldest")}` : ""}</span></label>
             ))}
             {workspaces.length === 0 && <span className="muted small">{t("noWorkspaces")}</span>}
           </div>

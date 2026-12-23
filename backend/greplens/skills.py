@@ -1,4 +1,4 @@
-"""Skills: instructions that shape how the AI reviews, answers and creates (they replace the "categories").
+"""Skills: instructions that shape how the AI reviews, answers and creates (called "categories" before 0.3.0).
 
 A skill is text only. GrepLens never runs code from a skill: scripts and programs inside a skill are not
 imported, whatever the user approves. Before a skill is added it is checked:

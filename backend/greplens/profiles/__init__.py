@@ -1,4 +1,4 @@
-"""Review categories (profiles). Built-in profiles ship with the app; user profiles stay on the device."""
+"""Where skills are kept (called profiles here). Built-in ones ship with the app; the user's own stay on the device."""
 from __future__ import annotations
 
 import json

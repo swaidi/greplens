@@ -41,6 +41,21 @@ CREATE TABLE IF NOT EXISTS glossary (
   id TEXT PRIMARY KEY, en TEXT NOT NULL, ar TEXT NOT NULL);
 """
 
+# Stored names that differ from the name used in the code. A workspace's skills were called "categories" before
+# 0.3.0; the stored name stays, so data from every version opens in every version (docs/adr/0001).
+STORED = {"skills": "categories"}
+IN_CODE = {stored: name for name, stored in STORED.items()}
+
+
+def to_stored(values: dict) -> dict:
+    """The same values under their stored names, for data kept as JSON (review settings, answers, packages)."""
+    return {STORED.get(k, k): v for k, v in values.items()}
+
+
+def from_stored(values: dict) -> dict:
+    return {IN_CODE.get(k, k): v for k, v in values.items()}
+
+
 JSON_FIELDS = {"categories", "rects", "tags", "config", "meta", "bbox", "ink", "handwriting", "sticky", "style"}
 
 
@@ -88,7 +103,7 @@ def _decode(row: sqlite3.Row | None) -> dict | None:
                 item[key] = json.loads(item[key])
             except ValueError:
                 pass
-    return item
+    return from_stored(item)
 
 
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -98,6 +113,7 @@ def _encode(values: dict) -> dict:
     bad = [k for k in values if not isinstance(k, str) or not _NAME.fullmatch(k)]
     if bad:  # keys become column names in the SQL: never let data write SQL
         raise ValueError(f"Not a column name: {bad[0]!r}")
+    values = to_stored(values)
     return {k: (json.dumps(v, ensure_ascii=False) if k in JSON_FIELDS and not isinstance(v, str) else v)
             for k, v in values.items()}
 
@@ -133,9 +149,9 @@ def update(table: str, row_id: str, values: dict) -> None:
 
 
 def columns(table: str) -> set[str]:
-    """The table's column names, to keep only known fields of rows that come from outside (packages, undo)."""
+    """The table's column names, as the code calls them, to keep only known fields of rows that come from outside (packages, undo)."""
     with connect() as conn:
-        return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        return {IN_CODE.get(r["name"], r["name"]) for r in conn.execute(f"PRAGMA table_info({table})")}
 
 
 def get(table: str, row_id: str) -> dict | None:

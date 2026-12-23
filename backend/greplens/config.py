@@ -4,7 +4,7 @@ All data lives in one organized folder:
   <data>/greplens.db        SQLite database (workspaces, documents, notes, findings, chats)
   <data>/documents/<id>/    original uploads and OCR copies
   <data>/index/             Chroma vector store
-  <data>/profiles/          user-defined review categories (never published)
+  <data>/profiles/          the user's own skills (never published)
   <data>/settings.json      user settings
 Models are stored in a separate folder the user chooses in the setup wizard.
 """

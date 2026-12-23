@@ -62,7 +62,7 @@ export function UpdateBanner() {
   return <UpdateOffer update={update} onDismiss={() => setUpdate(null)} />;
 }
 
-export function CategoryPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
+export function SkillPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { lang } = useI18n();
   const [profiles, setProfiles] = useState<Profile[]>([]);
   useEffect(() => { api.get<Profile[]>("/api/profiles").then(setProfiles); }, []);
@@ -86,7 +86,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState("");
-  const [cats, setCats] = useState<string[]>(["general"]);
+  const [skills, setSkills] = useState<string[]>(["general"]);
   const [localOnly, setLocalOnly] = useState(false);
   const [message, setMessage] = useState("");
   const [selecting, setSelecting] = useState(false);
@@ -106,10 +106,10 @@ export default function Home({ go }: { go: (v: View) => void }) {
 
   const load = () => api.get<Workspace[]>("/api/workspaces").then(setItems);
   useEffect(() => { load(); api.get<Profile[]>("/api/profiles").then(setProfiles); }, []);
-  const catName = (id: string) => { const p = profiles.find((x) => x.id === id); return p ? (lang === "ar" ? p.name_ar : p.name) : id; };
+  const skillName = (id: string) => { const p = profiles.find((x) => x.id === id); return p ? (lang === "ar" ? p.name_ar : p.name) : id; };
 
   const create = async () => {
-    const ws = await api.post<Workspace>("/api/workspaces", { name, categories: cats, local_only: localOnly });
+    const ws = await api.post<Workspace>("/api/workspaces", { name, skills, local_only: localOnly });
     setCreating(false);
     go({ name: "workspace", id: ws.id });
   };
@@ -150,7 +150,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
           <input ref={fileRef} type="file" accept=".greplens,.zip" hidden
             onChange={(e) => { const f = e.target.files?.[0]; if (f) importPkg(f); e.target.value = ""; }} />
           <button className="btn big" data-tour="import" onClick={() => fileRef.current?.click()}><IconDownload />{t("importPackage")}</button>
-          <button className="btn big primary" data-tour="new-ws" onClick={() => { setName(""); setCats(["general"]); setLocalOnly(false); setCreating(true); }}>+ {t("newWorkspace")}</button>
+          <button className="btn big primary" data-tour="new-ws" onClick={() => { setName(""); setSkills(["general"]); setLocalOnly(false); setCreating(true); }}>+ {t("newWorkspace")}</button>
         </div>
         <div className="row wrap" style={{ justifyContent: "space-between", gap: 10 }}>
           <HomeAiSwitch />
@@ -174,7 +174,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
               onClick={() => selecting ? pick(w.id) : go({ name: "workspace", id: w.id })}>
               <div className="row wrap">
                 {selecting && <input type="checkbox" tabIndex={-1} readOnly checked={selected.includes(w.id)} aria-hidden="true" />}
-                {w.categories.map((c) => <span key={c} className="pill">{catName(c)}</span>)}
+                {w.skills.map((c) => <span key={c} className="pill">{skillName(c)}</span>)}
                 {!!w.local_only && <span className="pill" title={t("keptLocalHint")}>🔒 {t("keptLocal")}</span>}</div>
               <div style={{ fontSize: 17, fontWeight: 700 }}>{w.name}</div>
               <div className="row wrap muted small" style={{ gap: "6px 16px" }}>
@@ -199,8 +199,8 @@ export default function Home({ go }: { go: (v: View) => void }) {
             <label className="col"><span>{t("name")}</span>
               <input className="input" autoFocus value={name} onChange={(e) => setName(e.target.value)}
                 onKeyDown={(e) => e.key === "Enter" && name.trim() && create()} /></label>
-            <div className="col"><span>{t("categories")} <span className="muted small">· {t("selectUpTo2")}</span></span>
-              <CategoryPicker value={cats} onChange={setCats} /></div>
+            <div className="col"><span>{t("skillsLabel")} <span className="muted small">· {t("selectUpTo3")}</span></span>
+              <SkillPicker value={skills} onChange={setSkills} /></div>
             <label className="row" style={{ gap: 8, alignItems: "flex-start" }}>
               <input type="checkbox" checked={localOnly} onChange={(e) => setLocalOnly(e.target.checked)} style={{ marginTop: 3 }} />
               <span className="col" style={{ gap: 0 }}><span>{t("keepOnComputer")}</span><span className="muted small">{t("keepOnComputerHint")}</span></span>
