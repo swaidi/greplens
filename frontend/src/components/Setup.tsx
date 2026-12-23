@@ -4,6 +4,7 @@ import { Key, useI18n } from "../i18n";
 import { IconCheck, Logo } from "../icons";
 import { AiSourcePicker, onlineStatus, OnlineStatus } from "./OnlineAI";
 
+import { ActionButton } from "./ActionButton";
 type Hardware = {
   cpu: string; cores: number; threads: number; base_ghz: number | null; ram_gb: number; gpus: string[];
   dedicated_gpu: string | null; os: string; bits: string; drives: { mount: string; free_gb: number; total_gb: number }[];
@@ -158,7 +159,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
                 <div className="row">
                   <input className="input grow" dir="ltr" placeholder="D:\dev\GrepLens\Models" value={scanFolder}
                     onChange={(e) => setScanFolder(e.target.value)} onKeyDown={(e) => e.key === "Enter" && scanFolder.trim() && scan()} />
-                  <button className="btn big" disabled={!scanFolder.trim()} onClick={scan}>{t("scanFolder")}</button>
+                  <ActionButton className="btn big" disabled={!scanFolder.trim()} onClick={scan}>{t("scanFolder")}</ActionButton>
                 </div>
                 {scanMsg && <span className="small">{scanMsg}</span>}
               </div>
@@ -167,7 +168,7 @@ export default function Setup({ onDone }: { onDone: () => void }) {
                   <span style={{ color: "var(--ok-text)" }}><IconCheck size={18} /></span>
                   <div className="grow"><strong style={{ color: "var(--ok-text)" }}>{t("existingFound", { s: e.source, n: e.label })}</strong>
                     <div className="small">{t("reuseHint")}</div></div>
-                  <button className="btn" disabled={!!reused[e.model_id]} onClick={() => reuse(e)}>{reused[e.model_id] ? t("reused") : t("reuse")}</button>
+                  <ActionButton className="btn" disabled={!!reused[e.model_id]} onClick={() => reuse(e)}>{reused[e.model_id] ? t("reused") : t("reuse")}</ActionButton>
                 </div>
               ))}
               {info.manifest.map((m) => (
@@ -217,8 +218,8 @@ export default function Setup({ onDone }: { onDone: () => void }) {
                 );
               })}
               {toDownload.length > 0 && !allDone && (
-                <div><button className="btn big" onClick={async () => setProgress(await api.post<Progress>("/api/models/pause", { paused: !progress?.paused }))}>
-                  {progress?.paused ? t("resume") : t("pause")}</button></div>
+                <div><ActionButton className="btn big" onClick={async () => setProgress(await api.post<Progress>("/api/models/pause", { paused: !progress?.paused }))}>
+                  {progress?.paused ? t("resume") : t("pause")}</ActionButton></div>
               )}
             </>
           )}
@@ -226,8 +227,8 @@ export default function Setup({ onDone }: { onDone: () => void }) {
           <div className="row" style={{ marginTop: "auto", justifyContent: "space-between", paddingTop: 16, borderTop: "1px solid var(--line2)" }}>
             <button className="btn big" disabled={step === 1} onClick={() => setStep(step - 1)}>{t("back")}</button>
             {step < 4 && <button className="btn big primary" onClick={() => setStep(step + 1)}>{step === 1 ? t("accept") : t("next")}</button>}
-            {step === 4 && <button className="btn big primary" disabled={!folder.trim() && toDownload.length > 0} onClick={startDownload}>{t("startDownload")}</button>}
-            {step === 5 && <button className="btn big primary" disabled={!allDone} onClick={finish}>{t("finish")}</button>}
+            {step === 4 && <ActionButton className="btn big primary" disabled={!folder.trim() && toDownload.length > 0} onClick={startDownload}>{t("startDownload")}</ActionButton>}
+            {step === 5 && <ActionButton className="btn big primary" disabled={!allDone} onClick={finish}>{t("finish")}</ActionButton>}
           </div>
         </section>
       </div>

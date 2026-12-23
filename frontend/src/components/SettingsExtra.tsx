@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, download } from "../api";
 import { Key, useI18n } from "../i18n";
 
+import { ActionButton } from "./ActionButton";
 type S = { notify?: boolean; notify_system?: boolean; notify_sound?: boolean; block_on_ethernet?: boolean; engine_idle_minutes?: number };
 
 function useSettings() {
@@ -76,22 +77,22 @@ export function IdleEngineSetting() {
       <h3 style={{ fontSize: 15, margin: 0 }}>{t("idleTitle")}</h3>
       <span className="muted small">{t("idleHint")}</span>
       <div className="row wrap" style={{ gap: 6, alignItems: "center" }}>
-        {IDLE.map((m) => <button key={m} className={`chip ${choice === String(m) ? "on" : ""}`} aria-pressed={choice === String(m)}
-          onClick={() => patch({ engine_idle_minutes: m })}>{m} {t("minutes")}</button>)}
+        {IDLE.map((m) => <ActionButton key={m} className={`chip ${choice === String(m) ? "on" : ""}`} aria-pressed={choice === String(m)}
+          onClick={() => patch({ engine_idle_minutes: m })}>{m} {t("minutes")}</ActionButton>)}
         <button className={`chip ${choice === "custom" ? "on" : ""}`} aria-pressed={choice === "custom"}
           onClick={() => setCustom(choice === "custom" ? String(value) : "30")}>{t("idleCustom")}{choice === "custom" ? `: ${value} ${t("minutes")}` : ""}</button>
-        <button className={`chip ${choice === "never" ? "on" : ""}`} aria-pressed={choice === "never"}
-          onClick={() => patch({ engine_idle_minutes: 0 })}>{t("idleNever")}</button>
+        <ActionButton className={`chip ${choice === "never" ? "on" : ""}`} aria-pressed={choice === "never"}
+          onClick={() => patch({ engine_idle_minutes: 0 })}>{t("idleNever")}</ActionButton>
       </div>
       {custom !== "" && (
         <div className="row" style={{ gap: 6, alignItems: "center" }}>
           <input className="input" style={{ width: 110 }} type="number" min={1} max={1440} value={custom} onChange={(e) => setCustom(e.target.value)} />
           <span className="muted">{t("minutes")}</span>
-          <button className="btn small primary" onClick={async () => {
+          <ActionButton className="btn small primary" onClick={async () => {
             const n = Math.round(Number(custom));
             if (!n || n < 1 || n > 1440) { setError(t("idleRange")); return; }
             setError(""); await patch({ engine_idle_minutes: n }); setCustom("");
-          }}>{t("save")}</button>
+          }}>{t("save")}</ActionButton>
           <button className="btn small" onClick={() => { setCustom(""); setError(""); }}>{t("cancel")}</button>
         </div>
       )}

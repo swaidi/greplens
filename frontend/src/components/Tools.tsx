@@ -3,6 +3,7 @@ import { api, Doc, download } from "../api";
 import { Key, useI18n } from "../i18n";
 import { notesApi } from "../undo";
 
+import { ActionButton } from "./ActionButton";
 export type Job = {
   id: string; kind: string; status: string; progress: number; message: string; file: string | null;
   params: Record<string, unknown>; result: Record<string, unknown> | null;
@@ -148,7 +149,7 @@ function SummaryTool({ doc, page, reloadNotes, sectionRequest }: ToolsProps) {
           <button key={l} className={length === l ? "on" : ""} onClick={() => setLength(l)}>{t(l === "brief" ? "brief" : "detailed")}</button>))}</div>
         <LangPick value={lang} onChange={setLang} />
       </div>
-      {!running && <button className="btn primary" onClick={() => run({ ...scope, length, language: lang })}>{t("summarize")}</button>}
+      {!running && <ActionButton className="btn primary" onClick={() => run({ ...scope, length, language: lang })}>{t("summarize")}</ActionButton>}
       {running && job && <Progress job={job} onCancel={cancel} />}
       <Status job={job} error={error} />
       {r && (
@@ -157,12 +158,12 @@ function SummaryTool({ doc, page, reloadNotes, sectionRequest }: ToolsProps) {
           <div dir="auto" style={{ whiteSpace: "pre-wrap" }}>{r.text}</div>
         </div>
           <div className="actions">
-            <button className="btn small" onClick={async () => {
+            <ActionButton className="btn small" onClick={async () => {
               await notesApi.create({ document_id: doc.id, body: `${t("summaryOf")} (${r.pages})\n\n${r.text}`, category: "info",
                 ai_answer: 1, page: null, location: r.section || r.pages, quote: "" });
               reloadNotes();
-            }}>{t("saveAsNote")}</button>
-            <button className="btn small" onClick={() => navigator.clipboard?.writeText(r.text)}>{t("copy")}</button>
+            }}>{t("saveAsNote")}</ActionButton>
+            <ActionButton className="btn small" onClick={() => navigator.clipboard?.writeText(r.text)}>{t("copy")}</ActionButton>
           </div>
         </div>
       )}
@@ -204,7 +205,7 @@ function TranslateTool({ doc, page }: ToolsProps) {
           <option value="">{t("langOther")}</option><option value="ar">العربية</option><option value="en">English</option>
         </select></label>
       <span className="muted small">{t("translateNote")}</span>
-      {!running && <button className="btn primary" onClick={() => run({ ...scope, target: target || undefined })}>{t("translateDoc")}</button>}
+      {!running && <ActionButton className="btn primary" onClick={() => run({ ...scope, target: target || undefined })}>{t("translateDoc")}</ActionButton>}
       {running && job && <Progress job={job} onCancel={cancel} />}
       <Status job={job} error={error} />
       <FileResult job={job} label="downloadWord" />
@@ -219,7 +220,7 @@ function TablesTool({ doc, page }: ToolsProps) {
   return (
     <>
       {doc.kind === "pdf" && <ScopePicker value={scope} onChange={setScope} page={page} pages={doc.pages || 1} />}
-      {!running && <button className="btn primary" onClick={() => run(scope)}>{t("findTables")}</button>}
+      {!running && <ActionButton className="btn primary" onClick={() => run(scope)}>{t("findTables")}</ActionButton>}
       {running && job && <Progress job={job} onCancel={cancel} />}
       <Status job={job} error={error} />
       {job?.status === "done" && <span className="small">{t("tablesFound", { n: String((job.result as { tables: number }).tables) })}</span>}
@@ -242,7 +243,7 @@ function StudyTool({ doc, page, onOpenMindMap, onOpenQuiz }: ToolsProps) {
       <div className="col" style={{ gap: 6 }}>
         <strong>{t("mindMap")}</strong>
         {!mm.running && <div className="row wrap">
-          <button className="btn primary" onClick={() => mm.run({ ...scope, language: lang })}>{t("makeMindMap")}</button>
+          <ActionButton className="btn primary" onClick={() => mm.run({ ...scope, language: lang })}>{t("makeMindMap")}</ActionButton>
           {mm.job?.status === "done" && <button className="btn soft" onClick={() => onOpenMindMap(mm.job!.result as MindNode)}>{t("viewMap")}</button>}
         </div>}
         {mm.running && mm.job && <Progress job={mm.job} onCancel={mm.cancel} />}
@@ -255,7 +256,7 @@ function StudyTool({ doc, page, onOpenMindMap, onOpenQuiz }: ToolsProps) {
             {[5, 8, 12, 20].map((n) => <option key={n} value={n}>{n}</option>)}
           </select></label>
         {!qz.running && <div className="row wrap">
-          <button className="btn primary" onClick={() => qz.run({ ...scope, count, language: lang })}>{t("makeQuiz")}</button>
+          <ActionButton className="btn primary" onClick={() => qz.run({ ...scope, count, language: lang })}>{t("makeQuiz")}</ActionButton>
           {qz.job?.status === "done" && <button className="btn soft" onClick={() => onOpenQuiz((qz.job!.result as { questions: Question[] }).questions)}>{t("startQuiz")}</button>}
         </div>}
         {qz.running && qz.job && <Progress job={qz.job} onCancel={qz.cancel} />}
@@ -286,7 +287,7 @@ function ContractTool({ doc, onJump }: ToolsProps) {
   };
   return (
     <>
-      {!running && <button className="btn primary" onClick={() => run({})}>{items.length ? t("findAgain") : t("findDetails")}</button>}
+      {!running && <ActionButton className="btn primary" onClick={() => run({})}>{items.length ? t("findAgain") : t("findDetails")}</ActionButton>}
       {running && job && <Progress job={job} onCancel={cancel} />}
       <Status job={job} error={error} />
       {items.length > 0 && (
@@ -309,7 +310,7 @@ function ContractTool({ doc, onJump }: ToolsProps) {
               </div>
             ))}
           </div>
-          <button className="btn primary" disabled={busy} onClick={draft}>{t("makeDraft")}</button>
+          <ActionButton className="btn primary" disabled={busy} onClick={draft}>{t("makeDraft")}</ActionButton>
           {draftError && <div className="error-box small">{draftError}</div>}
           <span className="muted small">{t("draftNote")}</span>
         </>
@@ -328,16 +329,16 @@ function RedactTool({ doc, reloadNotes, redactCount }: ToolsProps) {
       <div className="row">
         <input className="input grow" dir="auto" placeholder={t("redactTerm")} value={term} onChange={(e) => setTerm(e.target.value)}
           style={{ minHeight: 36 }} />
-        <button className="btn" disabled={!term.trim()} onClick={async () => {
+        <ActionButton className="btn" disabled={!term.trim()} onClick={async () => {
           const r = await api.post<{ added: number }>(`/api/documents/${doc.id}/redact/search`, { term });
           setMsg(t("redactAdded", { n: String(r.added) })); reloadNotes();
-        }}>{t("markAll")}</button>
+        }}>{t("markAll")}</ActionButton>
       </div>
       {msg && <span className="small">{msg}</span>}
       <span className="small">{t("redactMarked", { n: String(redactCount) })}</span>
       <div className="row wrap">
         <button className="btn primary" disabled={!redactCount} onClick={() => download(`/api/documents/${doc.id}/redacted.pdf`)}>{t("makeRedacted")}</button>
-        <button className="btn" disabled={!redactCount} onClick={async () => { await api.del(`/api/documents/${doc.id}/redact`); reloadNotes(); setMsg(""); }}>{t("clearMarks")}</button>
+        <ActionButton className="btn" disabled={!redactCount} onClick={async () => { await api.del(`/api/documents/${doc.id}/redact`); reloadNotes(); setMsg(""); }}>{t("clearMarks")}</ActionButton>
       </div>
       <span className="muted small">{t("redactNote")}</span>
     </>

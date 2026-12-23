@@ -51,6 +51,7 @@ class ReviewState(TypedDict, total=False):
 
 
 def normalize(text: str) -> str:
+    # must match normalize() in frontend/src/api.ts (note search runs in both, by scope)
     text = re.sub(r"[ً-ْ]", "", text.translate(_LETTERS))
     return re.sub(r"\s+", " ", text.replace("“", '"').replace("”", '"').replace("’", "'")).strip().lower()
 

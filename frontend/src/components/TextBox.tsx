@@ -6,6 +6,7 @@ import { notesApi } from "../undo";
 import AiAssist from "./AiAssist";
 import { HandwritingPad } from "./Handwriting";
 
+import { ActionButton } from "./ActionButton";
 /** Text box notes: a transparent box on its page, typed or handwritten, moved and resized on that page only. */
 export const TEXTBOX_STYLE: Required<TextStyle> = {
   fs: 12 / 595, font: "sans", bold: false, italic: false, underline: false, strike: false, color: "#1D4F91",
@@ -139,8 +140,8 @@ export function TextBox({ note, pageW, pageH, active, penOn, onActive, reload, s
               {SIZES.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
             {([["bold", "B", t("tbBold")], ["italic", "I", t("tbItalic")], ["underline", "U", t("tbUnderline")], ["strike", "S", t("tbStrike")]] as const).map(([k, label, name]) => (
-              <button key={k} className={`btn small tb-toggle tb-${k} ${style[k] ? "soft" : ""}`} aria-pressed={!!style[k]} aria-label={name} title={name}
-                onMouseDown={(e) => e.preventDefault()} onClick={() => setStyle({ [k]: !style[k] })}>{label}</button>
+              <ActionButton key={k} className={`btn small tb-toggle tb-${k} ${style[k] ? "soft" : ""}`} aria-pressed={!!style[k]} aria-label={name} title={name}
+                onMouseDown={(e) => e.preventDefault()} onClick={() => setStyle({ [k]: !style[k] })}>{label}</ActionButton>
             ))}
             {COLORS.map((c) => (
               <button key={c} className={`pen-dot ${style.color === c ? "on" : ""}`} style={{ background: c, width: 20, height: 20 }}
@@ -150,8 +151,8 @@ export function TextBox({ note, pageW, pageH, active, penOn, onActive, reload, s
           <div className="row" style={{ gap: 4, flexWrap: "wrap", alignItems: "center" }}>
             {!hasInk && !editing && <button className="btn small" onClick={() => setEditing(true)}>{t("tbType")}</button>}
             <button className="btn small" onClick={() => setWriting(true)}>{hasInk ? t("tbEditHandwriting") : t("tbWrite")}</button>
-            {hasInk && <button className="btn small" onClick={convert}>{t("tbConvert")}</button>}
-            <button className="btn small" onClick={async () => { await notesApi.remove(note); onActive(false); reload(); }}>{t("delete")}</button>
+            {hasInk && <ActionButton className="btn small" onClick={convert}>{t("tbConvert")}</ActionButton>}
+            <ActionButton className="btn small" onClick={async () => { await notesApi.remove(note); onActive(false); reload(); }}>{t("delete")}</ActionButton>
           </div>
           {!hasInk && (text || note.body) && <AiAssist text={editing ? text : note.body ?? ""} documentId={note.document_id}
             onApply={(v) => { setText(v); save({ body: v }); }} />}
@@ -162,10 +163,10 @@ export function TextBox({ note, pageW, pageH, active, penOn, onActive, reload, s
                 onChange={(e) => setConverting({ ...converting, text: e.target.value })} />
               <div className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
                 <button className="btn small" onClick={() => setConverting(null)}>{t("cancel")}</button>
-                <button className="btn small primary" disabled={!converting.text.trim()} onClick={async () => {
+                <ActionButton className="btn small primary" disabled={!converting.text.trim()} onClick={async () => {
                   await save({ body: converting.text.trim(), handwriting: [], handwriting_text: "" });
                   setConverting(null);
-                }}>{t("tbUseText")}</button>
+                }}>{t("tbUseText")}</ActionButton>
               </div>
             </div>
           )}

@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import re
 import subprocess
 import sys
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -77,7 +79,21 @@ def progress() -> dict:
     return dict(_install)
 
 
+_ASSET = re.compile(r"/releases/download/(?!\.+/)[A-Za-z0-9._+-]+/(?!\.+$)[A-Za-z0-9._+-]+")
+
+
+def is_release_asset(url: str) -> bool:
+    """Only an installer from this project's own GitHub releases may be downloaded and opened: exactly
+    /releases/download/<version>/<file>, in plain characters, so an encoded or odd address is refused."""
+    parts = urlsplit(url)
+    prefix = f"/{REPO}".lower()
+    return (parts.scheme == "https" and parts.netloc.lower() == "github.com" and not parts.query and not parts.fragment
+            and parts.path.lower().startswith(prefix) and bool(_ASSET.fullmatch(parts.path[len(prefix):])))
+
+
 def start_install(asset_url: str) -> dict:
+    if not is_release_asset(asset_url):
+        raise ValueError("This update is not from GrepLens's own releases. Check for updates again.")
     if _install["status"] in ("downloading", "starting"):
         return progress()
     _install.update(status="downloading", done=0, total=0, message="Downloading the update")

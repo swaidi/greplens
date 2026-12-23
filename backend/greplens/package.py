@@ -348,6 +348,15 @@ def _import_skills(manifest: dict, report: dict) -> dict[str, str]:
     return mapping
 
 
+_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+
+
+def _known(table: str, row: dict) -> dict:
+    """Only the table's own columns: a package is outside data, and a newer version may carry fields this one lacks."""
+    known = db.columns(table)
+    return {k: v for k, v in row.items() if k in known}
+
+
 def _import_one(zf: zipfile.ZipFile, manifest_path: str, report: dict) -> None:
     from . import profiles
     manifest = json.loads(zf.read(manifest_path))
@@ -367,11 +376,13 @@ def _import_one(zf: zipfile.ZipFile, manifest_path: str, report: dict) -> None:
 
     skill_map = _import_skills(manifest, report)
     ws = dict(manifest["workspace"])
+    if not all(_ID.fullmatch(str(i)) for i in [ws.get("id"), *(d.get("id") for d in manifest["documents"])]):
+        raise ValueError("This file is not a GrepLens workspace package.")  # ids name folders: never a path
     known = {p["id"] for p in profiles.list_profiles()}
     ws["categories"] = [skill_map.get(c, c) for c in ws.get("categories") or [] if skill_map.get(c, c) in known] or ["general"]
     added = {"documents": 0, "notes": 0, "findings": 0}
     if not db.get("workspaces", ws["id"]):
-        db.insert("workspaces", {**ws, "updated": db.now()})
+        db.insert("workspaces", _known("workspaces", {**ws, "updated": db.now()}))
     doc_map: dict[str, str] = {}
     for d in manifest["documents"]:
         existing = db.query("SELECT id FROM documents WHERE workspace_id = ? AND sha256 = ?", (ws["id"], d["sha256"]))
@@ -388,22 +399,22 @@ def _import_one(zf: zipfile.ZipFile, manifest_path: str, report: dict) -> None:
         added["documents"] += 1
     for n in manifest["notes"]:
         if not db.get("notes", n["id"]):
-            db.insert("notes", {**n, "workspace_id": ws["id"], "document_id": doc_map.get(n["document_id"], n["document_id"])})
+            db.insert("notes", _known("notes", {**n, "workspace_id": ws["id"], "document_id": doc_map.get(n["document_id"], n["document_id"])}))
             added["notes"] += 1
     for r in manifest.get("reviews", []):
         if not db.get("reviews", r["id"]):
-            db.insert("reviews", {**r, "document_id": doc_map.get(r["document_id"], r["document_id"]),
-                                  "status": "done" if r["status"] == "done" else "paused"})
+            db.insert("reviews", _known("reviews", {**r, "document_id": doc_map.get(r["document_id"], r["document_id"]),
+                                                    "status": "done" if r["status"] == "done" else "paused"}))
     for f in manifest.get("findings", []):
         if not db.get("findings", f["id"]):
-            db.insert("findings", {**f, "document_id": doc_map.get(f["document_id"], f["document_id"])})
+            db.insert("findings", _known("findings", {**f, "document_id": doc_map.get(f["document_id"], f["document_id"])}))
             added["findings"] += 1
     for b in manifest.get("bookmarks", []):
         if not db.get("bookmarks", b["id"]):
-            db.insert("bookmarks", {**b, "document_id": doc_map.get(b["document_id"], b["document_id"])})
+            db.insert("bookmarks", _known("bookmarks", {**b, "document_id": doc_map.get(b["document_id"], b["document_id"])}))
     for ins in manifest.get("instructions", []):
         if not db.get("instructions", ins["id"]):
-            db.insert("instructions", {**ins, "workspace_id": ws["id"]})
+            db.insert("instructions", _known("instructions", {**ins, "workspace_id": ws["id"]}))
     report["workspaces"].append({"workspace_id": ws["id"], "name": ws["name"], **added})
 
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import time
 import uuid
@@ -90,7 +91,13 @@ def _decode(row: sqlite3.Row | None) -> dict | None:
     return item
 
 
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+
+
 def _encode(values: dict) -> dict:
+    bad = [k for k in values if not isinstance(k, str) or not _NAME.fullmatch(k)]
+    if bad:  # keys become column names in the SQL: never let data write SQL
+        raise ValueError(f"Not a column name: {bad[0]!r}")
     return {k: (json.dumps(v, ensure_ascii=False) if k in JSON_FIELDS and not isinstance(v, str) else v)
             for k, v in values.items()}
 
@@ -123,6 +130,12 @@ def update(table: str, row_id: str, values: dict) -> None:
     sets = ", ".join(f"{k} = ?" for k in encoded)
     with connect() as conn:
         conn.execute(f"UPDATE {table} SET {sets} WHERE id = ?", [*encoded.values(), row_id])
+
+
+def columns(table: str) -> set[str]:
+    """The table's column names, to keep only known fields of rows that come from outside (packages, undo)."""
+    with connect() as conn:
+        return {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
 
 
 def get(table: str, row_id: str) -> dict | None:

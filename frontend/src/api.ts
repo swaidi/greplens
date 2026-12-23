@@ -94,7 +94,9 @@ export function download(url: string) {
 }
 
 const LETTERS: Record<string, string> = { "أ": "ا", "إ": "ا", "آ": "ا", "ى": "ي", "ة": "ه", "ـ": "" };
+/** Must match normalize() in backend/greplens/review/__init__.py: note search runs here for one document and
+ * there for the whole workspace, and both scopes must find the same notes. */
 export function normalize(text: string) {
   return text.replace(/[أإآىةـ]/g, (c) => LETTERS[c] ?? c).replace(/[ً-ْ]/g, "")
-    .replace(/[“”]/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+    .replace(/[“”]/g, '"').replace(/’/g, "'").replace(/\s+/g, " ").trim().toLowerCase();
 }

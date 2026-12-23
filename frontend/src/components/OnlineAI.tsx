@@ -3,6 +3,7 @@ import { api } from "../api";
 import { IconCheck } from "../icons";
 import { Key, useI18n } from "../i18n";
 
+import { ActionButton } from "./ActionButton";
 export type OnlineStatus = {
   source: "local" | "online"; provider: string | null; provider_name: string | null;
   models: { fast?: string; review?: string }; available_models: string[]; key_hint: string;
@@ -35,15 +36,15 @@ export function AiSourcePicker({ status, onChange, recommendOnline, showConnecte
   return (
     <div className="col" style={{ gap: 10 }}>
       <div className="source-cards">
-        <button className={`mode-card ${!online && !wantOnline ? "on" : ""}`} aria-pressed={!online && !wantOnline} onClick={() => choose("local")}>
+        <ActionButton className={`mode-card ${!online && !wantOnline ? "on" : ""}`} aria-pressed={!online && !wantOnline} onClick={() => choose("local")}>
           <span className="radio" /><span className="col" style={{ gap: 2 }}>
             <strong>{t("sourceLocal")}</strong><span className="muted small">{t("sourceLocalHint")}</span></span>
-        </button>
-        <button className={`mode-card ${online || wantOnline ? "on" : ""}`} aria-pressed={online || wantOnline} onClick={() => choose("online")}>
+        </ActionButton>
+        <ActionButton className={`mode-card ${online || wantOnline ? "on" : ""}`} aria-pressed={online || wantOnline} onClick={() => choose("online")}>
           <span className="radio" /><span className="col" style={{ gap: 2 }}>
             <strong>{t("sourceOnline")} {recommendOnline && <span className="pill ok" style={{ marginInlineStart: 6 }}>{t("recommendedHere")}</span>}</strong>
             <span className="muted small">{t("sourceOnlineHint")}</span></span>
-        </button>
+        </ActionButton>
       </div>
       {error && <div className="error-box small">{error}</div>}
       {showConnected && online && status?.provider && !wantOnline && (
@@ -115,7 +116,7 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
             ))}
           </ol>
           <div className="col" style={{ gap: 4 }}>
-            <div><button className="btn primary big" onClick={() => openPage(p.key_url)}>{t("getMyKey", { s: p.name })}</button></div>
+            <div><ActionButton className="btn primary big" onClick={() => openPage(p.key_url)}>{t("getMyKey", { s: p.name })}</ActionButton></div>
             <span className="muted small">{t("ifBrowserDoesNotOpen")} <span dir="ltr" style={{ userSelect: "all", fontWeight: 600 }}>{p.key_url}</span></span>
           </div>
           {p.free_tier && <div className="note-box small">{t("geminiFreeNote")}</div>}
@@ -132,11 +133,11 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
               if (v.trim().length > 20) { e.preventDefault(); setKey(v); const d = detect(v); if (d && (!provider || d !== provider)) setProvider(d); setTimeout(() => connect(v), 0); }
             }}
             onKeyDown={(e) => e.key === "Enter" && connect()} />
-          <button className="btn big" disabled={busy} onClick={async () => {
+          <ActionButton className="btn big" disabled={busy} onClick={async () => {
             try { const v = await navigator.clipboard.readText(); setKey(v); const d = detect(v); if (d) setProvider(d); connect(v); }
             catch { keyBox.current?.focus(); }
-          }}>{t("paste")}</button>
-          <button className="btn big primary" disabled={!key.trim() || busy} onClick={() => connect()}>{busy ? t("checking") : t("connect")}</button>
+          }}>{t("paste")}</ActionButton>
+          <ActionButton className="btn big primary" disabled={!key.trim() || busy} onClick={() => connect()}>{busy ? t("checking") : t("connect")}</ActionButton>
         </div>
       </label>
       {error && <div className="error-box">{error}</div>}
@@ -166,8 +167,8 @@ export function OnlineSettings() {
               <span className="muted small" dir="ltr">{status.key_hint}</span></span></span>
             <span className="row">
               <button className="btn" onClick={() => setChanging(!changing)}>{t("changeKey")}</button>
-              <button className="btn" onClick={async () => { setStatus(await api.post<OnlineStatus>("/api/ai/online/disconnect")); setChanging(false); }}>
-                {t("disconnect")}</button>
+              <ActionButton className="btn" onClick={async () => { setStatus(await api.post<OnlineStatus>("/api/ai/online/disconnect")); setChanging(false); }}>
+                {t("disconnect")}</ActionButton>
             </span>
           </div>
           {changing && <OnlineConnect status={status} initial={status.provider} onConnected={(s) => { setStatus(s); setChanging(false); }} />}
@@ -214,8 +215,8 @@ export function OnlineProblem() {
   return (
     <div className="online-problem" role="alert">
       <span className="grow">{err.message}</span>
-      {err.can_use_local && <button className="btn small" onClick={async () => { setStatus(await api.post<OnlineStatus>("/api/ai/source", { source: "local" })); }}>
-        {t("useLocalInstead")}</button>}
+      {err.can_use_local && <ActionButton className="btn small" onClick={async () => { setStatus(await api.post<OnlineStatus>("/api/ai/source", { source: "local" })); }}>
+        {t("useLocalInstead")}</ActionButton>}
       <button className="btn small" onClick={() => setHidden(err.message)}>{t("dismiss")}</button>
     </div>
   );
@@ -256,9 +257,9 @@ export function HomeAiSwitch() {
     <div className="row wrap ai-switch" data-tour="ai-switch" role="group" aria-label={t("aiService")}>
       <span className="muted small">{t("aiLabel")}</span>
       <div className="seg">
-        <button className={!online ? "on" : ""} aria-pressed={!online} onClick={() => choose("local")}>{t("sourceLocal")}</button>
-        <button className={online ? "on" : ""} aria-pressed={online} onClick={() => choose("online")}>
-          {t("sourceOnline")}{status.provider_name ? ` · ${status.provider_name}` : ""}</button>
+        <ActionButton className={!online ? "on" : ""} aria-pressed={!online} onClick={() => choose("local")}>{t("sourceLocal")}</ActionButton>
+        <ActionButton className={online ? "on" : ""} aria-pressed={online} onClick={() => choose("online")}>
+          {t("sourceOnline")}{status.provider_name ? ` · ${status.provider_name}` : ""}</ActionButton>
       </div>
       {error && <span className="small" style={{ color: "var(--danger-text)" }}>{error}</span>}
       {connecting && (

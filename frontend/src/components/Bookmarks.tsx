@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "../api";
 import { useI18n } from "../i18n";
 
+import { ActionButton } from "./ActionButton";
 export type Bookmark = { id: string; document_id: string; page: number; y: number; title: string; color: string; label: string };
 export type PdfMark = { level: number; title: string; page: number };
 export const BM_COLORS = ["#0B6576", "#D92D20", "#B54708", "#1F6B3A", "#6941C6"];
@@ -21,7 +22,7 @@ export function BookmarksPanel({ docId, page, mine, pdf, reload, jump }: {
   const patch = async (b: Bookmark, body: Partial<Bookmark>) => { await api.patch(`/api/bookmarks/${b.id}`, body); reload(); };
   return (
     <div className="col" style={{ gap: 8 }}>
-      <button className="btn" onClick={add}>{t("bmAddPage", { n: page })}</button>
+      <ActionButton className="btn" onClick={add}>{t("bmAddPage", { n: page })}</ActionButton>
       {!mine.length && <span className="muted small">{t("bmNone")}</span>}
       {mine.map((b) => (
         <div key={b.id} className="bm-item col" style={{ borderInlineStartColor: b.color }}>
@@ -35,11 +36,11 @@ export function BookmarksPanel({ docId, page, mine, pdf, reload, jump }: {
                   aria-label={`${t("penColor")} ${c}`} aria-pressed={b.color === c} onClick={() => patch(b, { color: c })} />)}
               </div>
               <div className="row wrap" style={{ gap: 4 }}>
-                {BM_LABELS.map((k) => <button key={k} className={`chip ${b.label === t(k) ? "on" : ""}`} style={{ minHeight: 26 }}
-                  onClick={() => patch(b, { label: b.label === t(k) ? "" : t(k) })}>{t(k)}</button>)}
+                {BM_LABELS.map((k) => <ActionButton key={k} className={`chip ${b.label === t(k) ? "on" : ""}`} style={{ minHeight: 26 }}
+                  onClick={() => patch(b, { label: b.label === t(k) ? "" : t(k) })}>{t(k)}</ActionButton>)}
               </div>
               <div className="row" style={{ gap: 6, justifyContent: "flex-end" }}>
-                <button className="btn small" onClick={async () => { await api.del(`/api/bookmarks/${b.id}`); setEditing(null); reload(); }}>{t("delete")}</button>
+                <ActionButton className="btn small" onClick={async () => { await api.del(`/api/bookmarks/${b.id}`); setEditing(null); reload(); }}>{t("delete")}</ActionButton>
                 <button className="btn small primary" onClick={() => setEditing(null)}>{t("penDone")}</button>
               </div>
             </div>

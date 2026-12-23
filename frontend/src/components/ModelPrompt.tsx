@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useI18n } from "../i18n";
 
+import { ActionButton } from "./ActionButton";
 type Item = { status: string; done_bytes: number; total: number; message: string };
 
 /** A document waiting for the search model: one button downloads it, then indexing starts by itself. */
@@ -32,13 +33,13 @@ export function NeedsSearchModel({ onReady }: { onReady: () => void }) {
             <span className="muted small">{pct}% · {item?.message}</span>
           </>
         ) : (
-          <div><button className="btn primary big" onClick={async () => {
+          <div><ActionButton className="btn primary big" onClick={async () => {
             setError("");
             try {
               const p = await api.post<{ items: Record<string, Item> }>("/api/models/download-search-model");
               setItem(p.items["bge-m3"] ?? { status: "queued", done_bytes: 0, total: 0, message: "" });
             } catch (e) { setError(String(e).replace(/^Error: /, "")); }
-          }}>{t("downloadIt")}</button></div>
+          }}>{t("downloadIt")}</ActionButton></div>
         )}
       {item?.status === "error" && <div className="error-box small">{item.message}</div>}
       {error && <div className="error-box small">{error}</div>}
