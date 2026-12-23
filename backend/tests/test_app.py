@@ -585,6 +585,7 @@ def test_claude_request_has_no_temperature_and_home_folder_expands(client, monke
     online._send("anthropic", "k", "claude-haiku-5-5", [{"role": "user", "content": "Hi"}], max_tokens=20, temperature=0)
     assert "temperature" not in sent[-1]
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # the home folder on Windows
     saved = client.patch("/api/settings", json={"models_dir": "~/Dev/GrepLens/models"}).json()["models_dir"]
     assert saved == str(tmp_path / "Dev" / "GrepLens" / "models")
     client.patch("/api/settings", json={"models_dir": ""})
@@ -779,6 +780,7 @@ def test_model_paths_with_tilde_are_made_full(tmp_path, monkeypatch, client):
     from greplens import models
     from greplens.config import load_settings, save_settings
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # the home folder on Windows
     monkeypatch.setattr(models.Path, "home", lambda: tmp_path)
     real = tmp_path / "Dev" / "models"
     real.mkdir(parents=True)
@@ -868,6 +870,9 @@ def test_protected_pdf_is_a_notice(client, workspace, tmp_path):
     assert r.status_code == 422
     detail = r.json()["detail"]
     assert detail["notice"] and detail["code"] == "GL-PDF-02" and "Adobe Reader" in detail["message"]
+    # a damaged PDF gets its own notice (on Windows, too: the upload's temporary copy must be free to remove)
+    r = client.post(f"/api/workspaces/{workspace['id']}/documents", files={"file": ("damaged.pdf", b"not a pdf")})
+    assert r.status_code == 422 and r.json()["detail"]["code"] == "GL-PDF-03"
     # a password-protected PDF
     doc = pymupdf.open()
     doc.new_page().insert_text((72, 72), "secret")
