@@ -5,7 +5,7 @@ Offline document review, Q&A and annotation with local AI models. Arabic and Eng
 GrepLens reads PDF, Word, Excel, PowerPoint and text files; answers questions with exact citations;
 reviews them with skills (General, Student Researcher, Legal, Engineering, Technical, or your own);
 and lets you highlight, underline and add margin notes. By default everything runs on your own computer
-and no document leaves it; you can choose an online AI (Claude, ChatGPT, Gemini or OpenRouter) with your own key instead.
+and no document leaves it; you can choose an online AI (such as Claude, ChatGPT or Gemini) with your own key instead.
 
 ## Features
 
@@ -28,7 +28,8 @@ and no document leaves it; you can choose an online AI (Claude, ChatGPT, Gemini 
   to its source; each output exports to Word.
 - **Workspace instructions:** attach rules or reference files (.txt, .md, .docx, .pdf); Ask, Review and Create
   follow them. With the local AI only the most relevant parts are used; a cloud AI receives the whole file.
-- **Online AI (optional):** with your own key. On Windows, keys are kept in Credential Manager; on Linux, in
+- **Online AI (optional):** Claude, ChatGPT, Gemini, OpenRouter, DeepSeek, Groq, Grok or Mistral, with your own key.
+  Several can be connected; you choose the one in use, and it never changes by itself. On Windows, keys are kept in Credential Manager; on Linux, in
   the system keyring, or, without one, in a file that only your account can open (not encrypted; GrepLens says so). Keys are never put in packages. Search always stays local, and a
   workspace marked "Keep on this computer" never goes online.
 - **Mark up:** highlight or underline in five colors, margin notes with categories (Risk, Query,
@@ -54,7 +55,7 @@ Names used in the code are in `GLOSSARY.md`; the reasons behind lasting decision
 | Review workflow | LangGraph (`backend/greplens/review`) |
 | AI engine | llama.cpp `llama-server` (bundled), or an existing Ollama installation |
 | Models | Qwen3 8B (Q&A, translation), Qwen3 14B (review), BGE-M3 (search); list in `models.json` |
-| Online AI (optional) | Claude, ChatGPT, Gemini or OpenRouter with the user's own key (`online.py`) |
+| Online AI (optional) | Eight providers with the user's own key (`providers.py`, `online.py`) |
 | OCR | GrepAll engine (PyMuPDF + Tesseract language data) |
 | Storage | SQLite and Chroma in the user data folder; models in a folder the user chooses |
 

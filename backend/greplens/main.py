@@ -544,13 +544,18 @@ def online_connect(body: dict):
 
 
 @app.post("/api/ai/online/disconnect")
-def online_disconnect():
-    return online.disconnect()
+def online_disconnect(body: dict | None = None):
+    return online.disconnect((body or {}).get("provider"))
+
+
+@app.post("/api/ai/online/use")
+def online_use(body: dict):
+    return online.use(str(body.get("provider", "")))
 
 
 @app.patch("/api/ai/online/models")
 def online_models(body: dict):
-    return online.set_models(body)
+    return online.set_models(str(body.get("provider", "")), body)
 
 
 @app.post("/api/ai/source")

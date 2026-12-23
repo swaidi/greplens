@@ -129,11 +129,13 @@ def recognize_online(strokes: list[dict], lang: str, workspace_id: str | None) -
     Returns None when the online AI is not switched on, or the workspace is kept on this computer.
     The note's strokes are drawn as an image and sent to the user's own online service; nothing else is sent.
     """
-    from . import activity, online
+    from . import activity, online, providers
     online.set_workspace(workspace_id)
     target = online.target("fast")
     if not target:
         return None
+    if not providers.reads_images(target["provider"], target["model"]):
+        raise online.OnlineError(f"The model {target['model']} can't read handwriting. Choose another model or service in Settings > AI service.")
     import base64
 
     from .export_docx import handwriting_png
