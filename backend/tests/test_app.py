@@ -1048,7 +1048,12 @@ def test_update_only_from_own_releases(client):
     from greplens import updates
     for url in ("https://evil.example/GrepLens-setup.exe", "http://github.com/swaidi/greplens/releases/download/v1/a.exe",
                 "https://github.com/someone/else/releases/download/v1/a.exe",
-                "https://github.com/swaidi/greplens/releases/download/../../../someone/x.exe"):
+                "https://github.com/swaidi/greplens/releases/download/../../../someone/x.exe",
+                "https://github.com/swaidi/greplens/releases/download/%2e%2e/a.exe",
+                "https://github.com/swaidi/greplens/releases/download/v1/..\\a.exe",
+                "https://github.com/swaidi/greplens/releases/download/v1/b/a.exe",
+                "https://github.com/swaidi/greplens/releases/download/v1/..",
+                "https://github.com/swaidi/greplens/releases/download/v1/a.exe#x"):
         assert not updates.is_release_asset(url)
         assert client.post("/api/updates/install", json={"asset": url}).status_code == 400
     assert updates.is_release_asset("https://github.com/swaidi/GrepLens/releases/download/v0.3.5/GrepLens_0.3.5_x64-setup.exe")
@@ -1107,3 +1112,30 @@ def test_workspace_list_counts(client, workspace, pdf_doc):
         assert w["authors"] == n("SELECT COUNT(DISTINCT author) AS n FROM notes WHERE workspace_id = ?")
     assert rows[workspace["id"]]["documents"] >= 1 and rows[workspace["id"]]["notes"] >= 1
     assert isinstance(rows[workspace["id"]]["categories"], list)
+
+
+def test_unknown_workspace_stays_on_this_computer(client, monkeypatch):
+    """A path that forgot its workspace, or names one that is gone, never goes online in the app itself."""
+    import contextvars
+    from greplens import keystore, online
+    from greplens.config import load_settings, save_settings
+    before = {k: load_settings().get(k) for k in ("online", "ai_source")}
+    normal = client.post("/api/workspaces", json={"name": "Normal"}).json()
+    private = client.post("/api/workspaces", json={"name": "Private", "local_only": True}).json()
+    monkeypatch.setattr(keystore, "get", lambda name: "sk-test")
+    monkeypatch.delenv("GREPLENS_TEST")  # as in the installed app
+    save_settings({"online": {"provider": "openai", "models": {"fast": "m"}}, "ai_source": "online"})
+
+    def target_for(*ws):
+        if ws:
+            online.set_workspace(ws[0])
+        return online.target("fast")
+    try:
+        run = lambda *ws: contextvars.Context().run(target_for, *ws)  # noqa: E731 - a fresh context: nothing set yet
+        assert run() is None
+        assert run("no-such-workspace") is None
+        assert run(private["id"]) is None
+        assert run(normal["id"])["model"] == "m"
+        assert run(None)["model"] == "m"  # tasks that belong to no workspace, said on purpose
+    finally:
+        save_settings(before)

@@ -47,7 +47,7 @@ PRICES = [
     (r"gemini.*flash.*lite", (0.1, 0.4)), (r"gemini.*flash", (0.3, 2.5)), (r"gemini.*pro", (1.25, 10.0)),
 ]
 
-_UNSET = "<unset>"  # no set_workspace() call on this path yet: tests fail on it, so a new AI path cannot forget it
+_UNSET = "<unset>"  # no set_workspace() call on this path yet: tests fail on it, and the app stays on this computer
 _workspace: contextvars.ContextVar[str | None] = contextvars.ContextVar("greplens_workspace", default=_UNSET)
 last_error: dict = {}
 
@@ -109,13 +109,13 @@ def target(role: str) -> dict | None:
         if os.environ.get("GREPLENS_TEST"):
             raise RuntimeError("online.target() reached without online.set_workspace(): a workspace kept on this "
                                "computer could be sent online from this path")
-        ws = None
+        return None  # in the app: an unknown workspace may be a private one, so stay on this computer
     if load_settings().get("ai_source") != "online":
         return None
     if ws:
         from . import db
         row = db.get("workspaces", ws)
-        if row and row.get("local_only"):
+        if not row or row.get("local_only"):
             return None
     cfg = config()
     provider = cfg.get("provider")
