@@ -36,17 +36,44 @@ def config() -> dict:
     return load_settings().get("online") or {}
 
 
+LOCKED = ("Your key is in the system keyring, which is locked. Unlock it when your computer asks, then try again. "
+          "You can also use the AI on this computer.")
+
+
+def _key(provider: str) -> str | None:
+    """The provider's key, asking the user to unlock the keyring when needed (Linux)."""
+    try:
+        return keystore.get(provider)
+    except keystore.KeyringLocked:
+        pass
+    try:
+        if keystore.unlock():
+            return keystore.get(provider)
+    except keystore.KeyringLocked:
+        pass
+    _remember_error(LOCKED)
+    raise OnlineError(LOCKED)
+
+
 def status() -> dict:
+    """What the interface shows. It never opens the keyring's window: a locked key counts as connected."""
     cfg = config()
     provider = cfg.get("provider")
-    connected = bool(provider and keystore.get(provider))
+    key, locked = None, False
+    try:
+        key = keystore.get(provider) if provider else None
+    except keystore.KeyringLocked:
+        locked = True
+    connected = bool(key) or locked
     return {
         "source": load_settings().get("ai_source", "local"),
         "provider": provider if connected else None,
         "provider_name": providers.PROVIDERS[provider].name if connected else None,
         "models": cfg.get("models", {}) if connected else {},
         "available_models": cfg.get("available", []) if connected else [],
-        "key_hint": _hint(keystore.get(provider)) if connected else "",
+        "key_hint": _hint(key),
+        "key_locked": locked,
+        "key_storage": keystore.storage(),  # windows | keyring | file (not encrypted)
         "usage": usage(),
         "last_error": last_error if last_error and time.time() - last_error.get("at", 0) < 600 else None,
         "providers": providers.for_interface(),
@@ -76,7 +103,7 @@ def target(role: str) -> dict | None:
             return None
     cfg = config()
     provider = cfg.get("provider")
-    key = keystore.get(provider) if provider else None
+    key = _key(provider) if provider else None
     if not key:
         return None
     models = cfg.get("models", {})
@@ -122,8 +149,12 @@ def connect(key: str, provider: str | None = None) -> dict:
             _log(f"connect: chose {models}; sending a test question")
             _try_chat(provider, key, models["fast"])
             _log("connect: test question answered")
-        _log("connect: saving the key in Windows' secure storage")
-        keystore.put(provider, key)
+        _log("connect: saving the key")
+        try:
+            keystore.put(provider, key)
+        except keystore.KeyringLocked:
+            raise OnlineError("The key works, but it was not saved, because the system keyring is locked. "
+                              "Connect again, and unlock the keyring when your computer asks.") from None
         _log("connect: key saved")
     except OnlineError as exc:
         _log(f"connect: stopped: {exc}")
@@ -139,7 +170,11 @@ def connect(key: str, provider: str | None = None) -> dict:
 def disconnect() -> dict:
     cfg = config()
     if cfg.get("provider"):
-        keystore.delete(cfg["provider"])
+        try:
+            keystore.delete(cfg["provider"])
+        except keystore.KeyringLocked:
+            raise OnlineError("The key was not removed, because the system keyring is locked. "
+                              "Try again, and unlock the keyring when your computer asks.") from None
     save_settings({"online": {}, "ai_source": "local"})
     return status()
 

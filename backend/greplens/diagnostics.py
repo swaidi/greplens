@@ -37,9 +37,11 @@ def _tail(text: str, limit: int = 200_000) -> str:
 
 
 def _key_present() -> bool:
+    from . import keystore, providers
     try:
-        from . import keystore, providers
         return any(bool(keystore.get(p)) for p in providers.PROVIDERS)
+    except keystore.KeyringLocked:
+        return True
     except Exception:
         return False
 

@@ -28,8 +28,8 @@ and no document leaves it; you can choose an online AI (Claude, ChatGPT, Gemini 
   to its source; each output exports to Word.
 - **Workspace instructions:** attach rules or reference files (.txt, .md, .docx, .pdf); Ask, Review and Create
   follow them. With the local AI only the most relevant parts are used; a cloud AI receives the whole file.
-- **Online AI (optional):** with your own key. On Windows, keys are kept in Credential Manager; on Linux, in a file
-  that only your account can open (not encrypted). Keys are never put in packages. Search always stays local, and a
+- **Online AI (optional):** with your own key. On Windows, keys are kept in Credential Manager; on Linux, in
+  the system keyring, or, without one, in a file that only your account can open (not encrypted; GrepLens says so). Keys are never put in packages. Search always stays local, and a
   workspace marked "Keep on this computer" never goes online.
 - **Mark up:** highlight or underline in five colors, margin notes with categories (Risk, Query,
   Clarification, Action, Info), Open/Resolved status and tags. Notes carry over to a revised version.
