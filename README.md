@@ -92,7 +92,10 @@ python -m greplens --browser
 Without models, set `GREPLENS_FAKE_AI=1` to use a deterministic stand-in AI for interface work.
 For real answers, put `llama-server` on the PATH (or in `src-tauri/resources/engine`) and run the setup wizard.
 
-Tests: `cd backend && python -m pytest -q tests`
+Checks (GitHub runs the same ones on every pull request, see `.github/workflows/checks.yml`):
+
+- Back end: `cd backend && pip install -r requirements.txt -r requirements-dev.txt && ruff check . && python -m pytest -q tests`
+- Interface: `cd frontend && npm ci && npm run lint && npm run build` (the build includes the type check)
 
 Python packages: `backend/requirements.txt` pins every version (Windows and Linux) so builds are repeatable.
 Edit `backend/requirements.in`, then regenerate the pins:

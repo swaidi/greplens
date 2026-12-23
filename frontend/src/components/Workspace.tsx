@@ -150,7 +150,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   const numbers = useMemo(() => Object.fromEntries(noteList.map((n, i) => [n.id, i + 1])), [noteList]);
   const loadMarks = useCallback(async () => {
     if (doc?.status === "ready") setMarks(await api.get<{ mine: Bookmark[]; pdf: PdfMark[] }>(`/api/documents/${doc.id}/bookmarks`));
-  }, [doc?.id, doc?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [doc?.id, doc?.status]);
   useEffect(() => { setMarks({ mine: [], pdf: [] }); loadMarks(); }, [loadMarks]);
   const openBookmarks = () => { setDrawerTab("bookmarks"); setOutlineOpen(true); };
   const openOutline = async () => {
@@ -427,7 +427,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
     };
     window.addEventListener("gl-textbox", toBox);
     return () => window.removeEventListener("gl-textbox", toBox);
-  }, [docs, loadNotes, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [docs, loadNotes, t]);
   const setAllStickies = async (open: boolean) => {
     for (const n of noteList) {
       if (!n.page || !!n.sticky?.open === open) continue;

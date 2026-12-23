@@ -82,15 +82,18 @@ def check_file(path: Path, kind: str) -> None:
     """Raise Notice when a file is protected or cannot be opened, before it is added to a workspace."""
     if kind == "pdf":
         import pymupdf
+        locked, failure = False, ""
         try:
             with pymupdf.open(path) as pdf:
                 locked = pdf.needs_pass
         except Exception as exc:  # noqa: BLE001
-            text = f"{exc} {exc.__cause__ or ''}".lower()
+            failure = f"{exc} {exc.__cause__ or ''}".lower() or "unreadable"
+        # Raised out here, not from exc: the kept error would hold the file open, and Windows could not remove the upload.
+        if failure:
             head = path.read_bytes()[:4_000_000]
-            if "encrypt" in text or re.search(rb"/Encrypt\b", head) or b"/FOPN_" in head:
-                raise Notice("GL-PDF-02", PROTECTED) from exc
-            raise Notice("GL-PDF-03", DAMAGED) from exc
+            if "encrypt" in failure or re.search(rb"/Encrypt\b", head) or b"/FOPN_" in head:
+                raise Notice("GL-PDF-02", PROTECTED)
+            raise Notice("GL-PDF-03", DAMAGED)
         if locked:
             raise Notice("GL-PDF-01", PASSWORD)
     elif kind == "docx":

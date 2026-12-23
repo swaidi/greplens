@@ -42,6 +42,8 @@ jobs:
         run: |
           pip install -r requirements.txt pyinstaller pytest
           python -m pytest -q tests
+          # PowerShell goes on after a failed command, so stop here: no installer when a test fails
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python build_backend.py
 
       - name: Check handwriting recognizer

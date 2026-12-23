@@ -89,7 +89,7 @@ def with_mind_map(document_id: str) -> tuple[bytes, str] | None:
     rows = _rows(topics)
     page = None
     y = 0.0
-    for i, (topic, height) in enumerate(rows):
+    for topic, height in rows:
         if page is None or y + height > PAGE_H - MARGIN:
             page = out.new_page(width=PAGE_W, height=PAGE_H)
             _box(page, pymupdf.Rect(MARGIN, 20, PAGE_W - MARGIN, 52), f"Mind map · {title}", 18, bold=True, color="#0B6576")
