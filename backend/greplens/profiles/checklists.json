@@ -1,6 +1,6 @@
 [
   {"id": "works-contract", "name": "Works Contract Review", "name_ar": "مراجعة عقد أعمال",
-   "categories": ["legal", "engineering"],
+   "skills": ["legal", "engineering"],
    "items": [
      "Each value, percentage or period is stated once; other clauses refer to it instead of repeating it",
      "The same item (period, percentage, penalty) is not given different values in different clauses, and amounts in words match figures",
@@ -30,7 +30,7 @@
      "Scope of work is short in the agreement and refers to the Contract Documents; everything the Contractor must deliver is inside the Contract"
    ]},
   {"id": "research-paper", "name": "Research Paper Check", "name_ar": "فحص ورقة بحثية",
-   "categories": ["students"],
+   "skills": ["students"],
    "items": [
      "The research question or aim is stated clearly near the start",
      "Every claim of fact is supported by a citation or by the paper's own results",

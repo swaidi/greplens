@@ -1,5 +1,5 @@
 export type Workspace = {
-  id: string; name: string; categories: string[]; created: number; updated: number; local_only?: number;
+  id: string; name: string; skills: string[]; created: number; updated: number; local_only?: number;
   documents?: number | Doc[]; notes?: number; findings?: number; authors?: number;
 };
 export type Doc = {
@@ -25,7 +25,7 @@ export type Note = {
 export type Citation = { n: number; location: string; page: number; segment_id: string };
 export type Answer = {
   id?: string; found: boolean; from_document: string; general_knowledge: string; citations: Citation[];
-  mode: string; categories: string[]; searched_pages: number;
+  mode: string; skills: string[]; searched_pages: number;
 };
 export type ChatRow = { id: string; role: "user" | "assistant"; content: string; meta: Answer | Record<string, never> };
 export type Finding = {
@@ -34,7 +34,7 @@ export type Finding = {
 };
 export type Review = {
   id: string; status: string; position: number; total: number; message: string; findings: Finding[];
-  config: { categories: string[]; mode: string };
+  config: { mode: string };
 };
 export type Profile = { id: string; name: string; name_ar: string; persona: string; focus: string[]; builtin: boolean };
 

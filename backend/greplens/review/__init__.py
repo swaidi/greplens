@@ -3,14 +3,14 @@
   prepare → review_section ⇄ verify_section → cross_checks → finalize
 
 - prepare: loads the document, splits it into sections (by article, max ~6,000 characters) and
-  builds the instructions from the chosen categories, a fixed checklist, or a specific instruction.
+  builds the instructions from the chosen skills, a fixed checklist, or a specific instruction.
 - review_section: asks the review model for findings in one section, each with an exact quote.
 - verify_section: keeps only findings whose quote is really in the section text, attaches the exact
   location, and saves them at once (so progress survives a pause or restart).
 - cross_checks: rule-based checks across the whole document (placeholders left blank,
   cross-references to missing clauses, the same amount stated in several places).
 - finalize: marks the review complete.
-Modes: open (by category), checklist (all items per section), checklist_items (one check at a time
+Modes: open (by skill), checklist (all items per section), checklist_items (one check at a time
 across the whole document, using search), instruction, and compare (the document against a reference
 document in the same workspace, section by section). Word files also get formatting checks
 (structure.py). Workspace instruction files are added to the prompts (instructions.py).
@@ -69,7 +69,7 @@ def build_sections(segments: list[dict]) -> list[dict]:
 
 
 def build_instructions(config: dict) -> str:
-    chosen = profiles.get_many(config.get("categories") or [])
+    chosen = profiles.get_many(config.get("skills") or [])
     personas = " and ".join(p["persona"] for p in chosen)
     mode = config.get("mode", "open")
     if mode == "checklist":
@@ -123,7 +123,7 @@ def _save_finding(state: ReviewState, item: dict, seg: dict | None, location: st
 # ------------------------------------------------------------------ graph nodes
 def prepare(state: ReviewState) -> ReviewState:
     review = db.get("reviews", state["review_id"])
-    config = review["config"] or {}
+    config = db.from_stored(review["config"] or {})
     mode = config.get("mode", "open")
     if mode == "checklist_items":
         items = [c.strip() for c in config.get("checklist", []) if c.strip()]
@@ -142,7 +142,7 @@ def prepare(state: ReviewState) -> ReviewState:
 
 
 def _system(state: ReviewState, task_text: str) -> str:
-    chosen = [p["id"] for p in profiles.get_many((state.get("config") or {}).get("categories") or [])]
+    chosen = [p["id"] for p in profiles.get_many((state.get("config") or {}).get("skills") or [])]
     extra = instructions.for_prompt(state.get("workspace_id"), task_text, chosen)
     return state["instructions"] + (f"\n\n{extra}" if extra else "")
 
@@ -410,7 +410,7 @@ def _graph():
 
 # ------------------------------------------------------------------ public API
 def start(document_id: str, config: dict) -> dict:
-    review = db.insert("reviews", {"document_id": document_id, "config": config, "status": "queued", "position": 0,
+    review = db.insert("reviews", {"document_id": document_id, "config": db.to_stored(config), "status": "queued", "position": 0,
                                    "total": 0, "created": db.now(), "updated": db.now()})
     _launch(review["id"], document_id)
     return review

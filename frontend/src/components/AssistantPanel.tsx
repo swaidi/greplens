@@ -3,7 +3,7 @@ import { Answer, api, ChatRow, Doc, Finding, Note, Profile, Review, Segment, Wor
 import { Key, useI18n } from "../i18n";
 import { DropMessage, useFileDrop } from "../filedrop";
 import { IconDoc } from "../icons";
-import { CategoryPicker } from "./Home";
+import { SkillPicker } from "./Home";
 import ToolsTab, { MindNode, Question } from "./Tools";
 import CreatePanel from "./CreatePanel";
 
@@ -19,8 +19,8 @@ type Props = { doc: Doc | null; workspace: Workspace | null; segments: Segment[]
 export default function AssistantPanel(props: Props) {
   const { t } = useI18n();
   const [tab, setTab] = useState<"notes" | "ask" | "review" | "tools" | "create">(props.notesTab ? "notes" : "ask");
-  const [cats, setCats] = useState<string[]>([]);
-  useEffect(() => { if (props.workspace) setCats(props.workspace.categories ?? []); }, [props.workspace?.id]); // eslint-disable-line
+  const [skills, setSkills] = useState<string[]>([]);
+  useEffect(() => { if (props.workspace) setSkills(props.workspace.skills ?? []); }, [props.workspace?.id]); // eslint-disable-line
   useEffect(() => { if (props.prefill) setTab("ask"); }, [props.prefill]);
   useEffect(() => { if (props.sectionRequest) setTab("tools"); }, [props.sectionRequest]);
   useEffect(() => { if (!props.notesTab && tab === "notes") setTab("ask"); }, [props.notesTab, tab]);
@@ -37,8 +37,8 @@ export default function AssistantPanel(props: Props) {
       {tab === "notes" && props.notesTab ? props.notesTab
         : tab === "create" ? (props.workspace ? <CreatePanel workspace={props.workspace} onJumpDoc={props.onJumpDoc} /> : null)
         : props.doc?.status !== "ready" ? <div className="muted small" style={{ padding: 16 }}>{props.doc ? t("preparing") : t("noDocuments")}</div>
-        : tab === "ask" ? <AskTab {...props} cats={cats} setCats={setCats} />
-        : tab === "review" ? <ReviewTab {...props} cats={cats} setCats={setCats} />
+        : tab === "ask" ? <AskTab {...props} skills={skills} setSkills={setSkills} />
+        : tab === "review" ? <ReviewTab {...props} skills={skills} setSkills={setSkills} />
         : <ToolsTab doc={props.doc!} page={props.page} onJump={props.onJump} reloadNotes={props.reloadNotes} sectionRequest={props.sectionRequest}
             onOpenMindMap={props.onOpenMindMap} onOpenQuiz={props.onOpenQuiz} redactCount={props.redactCount} />}
     </aside>
@@ -49,7 +49,7 @@ export default function AssistantPanel(props: Props) {
 const inflight = new Map<string, Promise<unknown>>();
 const errors = new Map<string, string>();
 
-type TabProps = Props & { cats: string[]; setCats: (c: string[]) => void };
+type TabProps = Props & { skills: string[]; setSkills: (c: string[]) => void };
 
 function useProfiles() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
@@ -62,7 +62,7 @@ function EngineError({ message }: { message: string }) {
   return <div className="error-box small">{message}{/model|engine/i.test(message) ? ` ${t("engineMissing")}` : ""}</div>;
 }
 
-function AskTab({ doc, cats, setCats, onJump, reloadNotes, notes, activeNote, prefill }: TabProps) {
+function AskTab({ doc, skills, setSkills, onJump, reloadNotes, notes, activeNote, prefill }: TabProps) {
   const { t, lang } = useI18n();
   const profiles = useProfiles();
   const [mode, setMode] = useState<"category" | "doc">("category");
@@ -70,7 +70,7 @@ function AskTab({ doc, cats, setCats, onJump, reloadNotes, notes, activeNote, pr
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [pickCats, setPickCats] = useState(false);
+  const [pickSkills, setPickSkills] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -91,7 +91,7 @@ function AskTab({ doc, cats, setCats, onJump, reloadNotes, notes, activeNote, pr
     if (prefill) { setQuestion(`“${prefill.text.slice(0, 300)}”\n`); setTimeout(() => inputRef.current?.focus(), 50); }
   }, [prefill]);
 
-  const catNames = cats.map((c) => { const p = profiles.find((x) => x.id === c); return p ? (lang === "ar" ? p.name_ar : p.name) : c; }).join(" + ");
+  const skillNames = skills.map((c) => { const p = profiles.find((x) => x.id === c); return p ? (lang === "ar" ? p.name_ar : p.name) : c; }).join(" + ");
   const send = async () => {
     if (!doc || !question.trim() || busy) return;
     const q = question.trim();
@@ -99,7 +99,7 @@ function AskTab({ doc, cats, setCats, onJump, reloadNotes, notes, activeNote, pr
     setQuestion(""); setBusy(true); setError(""); errors.delete(id);
     if (inputRef.current) inputRef.current.style.height = "";
     setRows((r) => [...r, { id: `tmp-${Date.now()}`, role: "user", content: q, meta: {} }]);
-    const request = api.post<Answer>(`/api/documents/${id}/ask`, { question: q, mode, categories: cats })
+    const request = api.post<Answer>(`/api/documents/${id}/ask`, { question: q, mode, skills })
       .catch((e) => { errors.set(id, String(e).replace(/^Error: /, "")); })
       .finally(() => inflight.delete(id));
     inflight.set(id, request);
@@ -125,14 +125,14 @@ function AskTab({ doc, cats, setCats, onJump, reloadNotes, notes, activeNote, pr
     <div className="col" style={{ flex: "1 1 auto", minHeight: 0, gap: 0 }}>
       <div className="col" style={{ padding: "12px 14px", borderBottom: "1px solid var(--line2)" }}>
         <div className="seg" role="group">
-          <button className={mode === "category" ? "on" : ""} onClick={() => setMode("category")}>{t("catMode")}</button>
+          <button className={mode === "category" ? "on" : ""} onClick={() => setMode("category")}>{t("skillMode")}</button>
           <button className={mode === "doc" ? "on" : ""} onClick={() => setMode("doc")}>{t("docOnly")}</button>
         </div>
         <div className="row small muted" style={{ justifyContent: "space-between" }}>
-          <span>{mode === "category" ? t("catHint", { cats: catNames || "General" }) : t("docHint")}</span>
-          {mode === "category" && <button className="btn small" onClick={() => setPickCats(!pickCats)}>{t("categories")}</button>}
+          <span>{mode === "category" ? t("skillModeHint", { skills: skillNames || "General" }) : t("docHint")}</span>
+          {mode === "category" && <button className="btn small" onClick={() => setPickSkills(!pickSkills)}>{t("skillsLabel")}</button>}
         </div>
-        {pickCats && mode === "category" && <CategoryPicker value={cats} onChange={setCats} />}
+        {pickSkills && mode === "category" && <SkillPicker value={skills} onChange={setSkills} />}
       </div>
       <div className="chat">
         {rows.map((r) => r.role === "user"
@@ -181,7 +181,7 @@ function AnswerCard({ a, onJump, onSave, onLink }: { a: Answer; onJump: Props["o
         <div><strong>{t("notFound")}</strong><div className="muted small">{t("searchedPages", { n: a.searched_pages })}</div></div>
       )}
       {a.general_knowledge && (
-        <div className="gk"><div className="label">{t("genKnow")} · {a.categories.join(" + ")}</div>
+        <div className="gk"><div className="label">{t("genKnow")} · {a.skills.join(" + ")}</div>
           <div dir="auto" style={{ whiteSpace: "pre-wrap" }}>{a.general_knowledge}</div></div>
       )}
       <div className="actions">
@@ -193,9 +193,9 @@ function AnswerCard({ a, onJump, onSave, onLink }: { a: Answer; onJump: Props["o
   );
 }
 
-type Preset = { id: string; name: string; name_ar: string; categories: string[]; items: string[] };
+type Preset = { id: string; name: string; name_ar: string; skills: string[]; items: string[] };
 
-function ReviewTab({ doc, workspace, cats, setCats, onJump, reloadNotes }: TabProps) {
+function ReviewTab({ doc, workspace, skills, setSkills, onJump, reloadNotes }: TabProps) {
   const { t, lang } = useI18n();
   const [mode, setMode] = useState<"open" | "checklist" | "checklist_items" | "instruction" | "compare">("open");
   const [presets, setPresets] = useState<Preset[]>([]);
@@ -227,7 +227,7 @@ function ReviewTab({ doc, workspace, cats, setCats, onJump, reloadNotes }: TabPr
     setError("");
     try {
       const r = await api.post<Review>(`/api/documents/${doc.id}/reviews`, {
-        categories: cats, mode, instruction, checklist: checklist.split("\n").map((x) => x.trim()).filter(Boolean),
+        skills, mode, instruction, checklist: checklist.split("\n").map((x) => x.trim()).filter(Boolean),
         compare_with: compareWith, structure });
       setReview({ ...r, findings: [] });
     } catch (e) { setError(String(e)); }
@@ -255,9 +255,9 @@ function ReviewTab({ doc, workspace, cats, setCats, onJump, reloadNotes }: TabPr
   return (
     <div className="col" style={{ flex: "1 1 auto", minHeight: 0, overflow: "auto", padding: 14, gap: 16 }}>
       <div className="col">
-        <div className="row" style={{ justifyContent: "space-between" }}><h4 style={{ fontSize: 13 }}>{t("categories")}</h4>
-          <span className="muted small">{t("selectUpTo2")}</span></div>
-        <CategoryPicker value={cats} onChange={setCats} />
+        <div className="row" style={{ justifyContent: "space-between" }}><h4 style={{ fontSize: 13 }}>{t("skillsLabel")}</h4>
+          <span className="muted small">{t("selectUpTo3")}</span></div>
+        <SkillPicker value={skills} onChange={setSkills} />
       </div>
       <div className="col">
         <h4 style={{ fontSize: 13 }}>{t("reviewType")}</h4>
@@ -271,7 +271,7 @@ function ReviewTab({ doc, workspace, cats, setCats, onJump, reloadNotes }: TabPr
             {presets.length > 0 && (
               <select className="input" aria-label={t("checklistPresets")} value="" onChange={(e) => {
                 const p = presets.find((x) => x.id === e.target.value);
-                if (p) { setChecklist(p.items.join("\n")); if (p.categories?.length) setCats(p.categories.slice(0, 3)); }
+                if (p) { setChecklist(p.items.join("\n")); if (p.skills?.length) setSkills(p.skills.slice(0, 3)); }
               }}>
                 <option value="">{t("checklistPresets")}</option>
                 {presets.map((p) => <option key={p.id} value={p.id}>{lang === "ar" ? p.name_ar : p.name} ({p.items.length})</option>)}

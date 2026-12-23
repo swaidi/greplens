@@ -73,7 +73,7 @@ def _data(workspace_id: str) -> dict:
 def _skills(ws: dict) -> list[dict]:
     from . import profiles
     known = {p["id"]: p for p in profiles.list_profiles()}
-    return [known[i] for i in ws.get("categories") or [] if i in known]
+    return [known[i] for i in ws.get("skills") or [] if i in known]
 
 
 def _skill_md(skill: dict) -> str:
@@ -273,7 +273,7 @@ def _write(zf: zipfile.ZipFile, workspace_id: str, include: set[str], top: str) 
             if d["id"] not in files:  # the documents travel once: in Documents/ when included, else here
                 src = ingest.original_path(d)
                 files[d["id"]] = put(f"{DATA}/documents/{d['id']}", src.name, src.read_bytes(), DATA)[len(top) + 1:]
-        manifest = {"format": FORMAT, "version": 2, "app": __version__, "workspace": ws,
+        manifest = {"format": FORMAT, "version": 2, "app": __version__, "workspace": db.to_stored(ws),
                     "documents": [{k: d[k] for k in ("id", "filename", "kind", "sha256", "revision_of", "created")} for d in docs],
                     "files": files, "notes": data["notes"], "reviews": data["reviews"], "findings": data["findings"],
                     "instructions": data["instructions"], "bookmarks": data["bookmarks"],
@@ -375,11 +375,12 @@ def _import_one(zf: zipfile.ZipFile, manifest_path: str, report: dict) -> None:
         return next(n for n in members if n.startswith(prefix) and not n.endswith("/"))
 
     skill_map = _import_skills(manifest, report)
-    ws = dict(manifest["workspace"])
+    ws = db.from_stored(manifest["workspace"])
     if not all(_ID.fullmatch(str(i)) for i in [ws.get("id"), *(d.get("id") for d in manifest["documents"])]):
         raise ValueError("This file is not a GrepLens workspace package.")  # ids name folders: never a path
     known = {p["id"] for p in profiles.list_profiles()}
-    ws["categories"] = [skill_map.get(c, c) for c in ws.get("categories") or [] if skill_map.get(c, c) in known] or ["general"]
+    chosen = [skill_map.get(s, s) for s in ws.get("skills") or []]
+    ws["skills"] = [s for s in chosen if s in known] or ["general"]
     added = {"documents": 0, "notes": 0, "findings": 0}
     if not db.get("workspaces", ws["id"]):
         db.insert("workspaces", _known("workspaces", {**ws, "updated": db.now()}))

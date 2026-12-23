@@ -91,7 +91,7 @@ def for_prompt(workspace_id: str | None, task_text: str = "", skill_ids: list[st
         return ""
     from . import profiles
     ws = db.get("workspaces", workspace_id) or {}
-    ids = skill_ids if skill_ids is not None else (ws.get("categories") or [])
+    ids = skill_ids if skill_ids is not None else (ws.get("skills") or [])
     files = [f for f in list_for(workspace_id) if f["enabled"]]
     files += [{"name": f"Skill: {name}", "text": text, "enabled": 1} for name, text in profiles.prompt_text(ids)]
     if not files:
