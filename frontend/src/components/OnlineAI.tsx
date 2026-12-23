@@ -1,16 +1,18 @@
-import { useEffect, useRef, useState } from "react";
+import { ReactNode, useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { IconCheck } from "../icons";
 import { Key, useI18n } from "../i18n";
 
 import { ActionButton } from "./ActionButton";
+/** A provider the user connected with a key. One of them is active: the one that questions and reviews go to. */
+export type Connection = { id: string; name: string; tested: boolean; active: boolean; key_hint: string; key_locked: boolean;
+  models: { fast?: string; review?: string }; available_models: string[] };
 export type OnlineStatus = {
-  source: "local" | "online"; provider: string | null; provider_name: string | null;
-  models: { fast?: string; review?: string }; available_models: string[]; key_hint: string;
-  key_locked: boolean; key_storage: "windows" | "keyring" | "file";
+  source: "local" | "online"; provider: string | null; provider_name: string | null; connections: Connection[];
+  key_storage: "windows" | "keyring" | "file";
   usage: { input: number; output: number; cost: number; requests: number; unpriced?: number };
   last_error: { message: string; can_use_local: boolean } | null;
-  providers: Record<string, { name: string; company: string; key_url: string; steps: string[]; free_tier: boolean; key_prefixes: string[] }>;
+  providers: Record<string, { name: string; company: string; key_url: string; steps: string[]; free_tier: boolean; tested: boolean; key_prefixes: string[] }>;
 };
 
 /** Where the key is kept decides what the privacy note may promise. */
@@ -57,8 +59,28 @@ export function AiSourcePicker({ status, onChange, recommendOnline, showConnecte
         </div>
       )}
       {(wantOnline || (online && !status?.provider)) && status && (
+        <ChooseConnected status={status} onChange={(s) => { statusCall = null; setWantOnline(false); onChange(s); }} />
+      )}
+      {(wantOnline || (online && !status?.provider)) && status && !status.connections.length && (
         <OnlineConnect status={status} onConnected={(s) => { statusCall = null; setWantOnline(false); onChange(s); }} />
       )}
+    </div>
+  );
+}
+
+/** Nothing is in use, but some services are connected: pick one of them instead of pasting a key again. */
+function ChooseConnected({ status, onChange }: { status: OnlineStatus; onChange: (s: OnlineStatus) => void }) {
+  const { t } = useI18n();
+  if (!status.connections.length) return null;
+  return (
+    <div className="card col" style={{ gap: 8 }}>
+      <strong>{t("chooseConnected")}</strong>
+      <div className="provider-grid">
+        {status.connections.map((c) => (
+          <ActionButton key={c.id} className="provider" onClick={async () => onChange(await api.post<OnlineStatus>("/api/ai/online/use", { provider: c.id }))}>
+            <ProviderMark id={c.id} /><strong>{c.name}</strong></ActionButton>
+        ))}
+      </div>
     </div>
   );
 }
@@ -70,7 +92,7 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
   const [key, setKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);  // the text to show once connected
   const keyBox = useRef<HTMLInputElement>(null);
   const p = provider ? status.providers[provider] : null;
 
@@ -79,7 +101,8 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
     setBusy(true); setError("");
     try {
       const s = await api.post<OnlineStatus>("/api/ai/online/connect", { key: value, provider });
-      setDone(s.provider_name); setKey("");
+      const added = s.connections.find((c) => c.id === (provider ?? detect(value))) ?? s.connections.find((c) => c.active);
+      setDone(t(added?.active ? "connectedReady" : "connectedNotUsed", { s: added?.name ?? "" })); setKey("");
       onConnected(s);
     } catch (e) { setError(String(e).replace(/^Error: /, "")); }
     setBusy(false);
@@ -87,14 +110,16 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
   const detect = (value: string) => {
     const v = value.trim();
     const matches = Object.entries(status.providers).flatMap(([id, x]) => x.key_prefixes.filter((k) => v.startsWith(k)).map((k) => ({ id, size: k.length })));
-    return matches.sort((a, b) => b.size - a.size)[0]?.id ?? null;
+    const longest = Math.max(0, ...matches.map((m) => m.size));
+    const best = matches.filter((m) => m.size === longest);
+    return best.length === 1 ? best[0].id : null;  // DeepSeek's and older ChatGPT keys look alike: the user chooses
   };
 
   if (done) {
     return (
       <div className="card row" style={{ background: "var(--ok-bg)", borderColor: "var(--ok-line)" }}>
         <span style={{ color: "var(--ok-text)" }}><IconCheck size={20} /></span>
-        <strong style={{ color: "var(--ok-text)" }}>{t("connectedReady", { s: done })}</strong>
+        <strong style={{ color: "var(--ok-text)" }}>{done}</strong>
       </div>
     );
   }
@@ -108,6 +133,7 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
             <ProviderMark id={k} />
             <span className="col" style={{ gap: 0, textAlign: "start" }}><strong>{status.providers[k].name}</strong>
               <span className="muted small">{status.providers[k].company}</span></span>
+            {status.connections.some((c) => c.id === k) && <span className="pill ok" style={{ marginInlineStart: "auto" }}>{t("connected")}</span>}
           </button>
         ))}
       </div>
@@ -124,6 +150,7 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
             <span className="muted small">{t("ifBrowserDoesNotOpen")} <span dir="ltr" style={{ userSelect: "all", fontWeight: 600 }}>{p.key_url}</span></span>
           </div>
           {p.free_tier && <div className="note-box small">{t("geminiFreeNote")}</div>}
+          {!p.tested && <div className="note-box small">{t("notTestedNote", { s: p.name })}</div>}
         </>
       )}
       <label className="col" style={{ gap: 6 }}>
@@ -150,54 +177,84 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
   );
 }
 
-/** Settings > AI service: where the AI runs, the connected service, this month's use, and the models (advanced). */
+/** Settings > AI service: where the AI runs, the connected services and the one in use, and this month's use. */
 export function OnlineSettings() {
   const { t } = useI18n();
   const [status, setStatus] = useState<OnlineStatus | null>(null);
-  const [changing, setChanging] = useState(false);
+  const [connecting, setConnecting] = useState<string | null>(null);  // "" = a new service, or the one whose key changes
   useEffect(() => { onlineStatus(true).then(setStatus).catch(() => {}); }, []);
   if (!status) return null;
+  const update = (s: OnlineStatus) => { statusCall = null; setStatus(s); };
   const u = status.usage;
   return (
     <div className="col" style={{ gap: 14 }}>
       <h2 style={{ fontSize: 20 }}>{t("aiService")}</h2>
       <p className="muted" style={{ margin: 0 }}>{t("aiServiceHint")}</p>
-      <AiSourcePicker status={status} onChange={setStatus} showConnected={false} />
-      {status.provider && (
-        <div className="card col" style={{ gap: 10 }}>
-          <div className="row wrap" style={{ justifyContent: "space-between" }}>
-            <span className="row"><ProviderMark id={status.provider} /><span className="col" style={{ gap: 0 }}>
-              <strong>{t("connectedTo", { s: status.provider_name ?? "" })}</strong>
-              {status.key_locked ? <span className="muted small">{t("keyLocked")}</span> : <span className="muted small" dir="ltr">{status.key_hint}</span>}</span></span>
-            <span className="row">
-              <button className="btn" onClick={() => setChanging(!changing)}>{t("changeKey")}</button>
-              <ActionButton className="btn" onClick={async () => { setStatus(await api.post<OnlineStatus>("/api/ai/online/disconnect")); setChanging(false); }}>
-                {t("disconnect")}</ActionButton>
-            </span>
-          </div>
-          {changing && <OnlineConnect status={status} initial={status.provider} onConnected={(s) => { setStatus(s); setChanging(false); }} />}
-          <div className="row wrap" style={{ gap: 18 }}>
-            <span><span className="muted small">{t("thisMonth")}</span><br /><strong>{u.cost > 0 || !u.unpriced ? t("aboutCost", { c: u.cost < 0.01 && u.requests ? "<0.01" : u.cost.toFixed(2) }) : "—"}</strong></span>
-            <span><span className="muted small">{t("requests")}</span><br /><strong>{u.requests}</strong></span>
-            <span><span className="muted small">{t("textSent")}</span><br /><strong>{((u.input + u.output) / 1000).toFixed(0)}k {t("tokens")}</strong></span>
-          </div>
-          <span className="muted small">{t("costNote")}</span>
-          <details>
-            <summary className="small">{t("advanced")}</summary>
-            <div className="col" style={{ gap: 8, marginTop: 8 }}>
-              {(["fast", "review"] as const).map((role) => (
-                <label key={role} className="row small" style={{ justifyContent: "space-between" }}>
-                  <span>{t(role === "fast" ? "modelForQuestions" : "modelForReview")}</span>
-                  <select className="input" style={{ width: "auto", minHeight: 34 }} dir="ltr" value={status.models[role] ?? ""}
-                    onChange={async (e) => setStatus(await api.patch<OnlineStatus>("/api/ai/online/models", { [role]: e.target.value }))}>
-                    {status.available_models.map((m) => <option key={m} value={m}>{m}</option>)}
-                  </select>
-                </label>
-              ))}
+      <AiSourcePicker status={status} onChange={update} showConnected={false} />
+      {status.connections.length > 0 && (
+        <>
+          <h3 style={{ fontSize: 15, margin: 0 }}>{t("connectedServices")}</h3>
+          {status.connections.map((c) => (
+            <ConnectionCard key={c.id} c={c} online={status.source === "online"} onChange={update} onChangeKey={() => setConnecting(connecting === c.id ? null : c.id)}>
+              {connecting === c.id && <OnlineConnect status={status} initial={c.id} onConnected={(s) => { update(s); setConnecting(null); }} />}
+            </ConnectionCard>
+          ))}
+          <div><button className="btn" onClick={() => setConnecting(connecting === "" ? null : "")}>+ {t("connectAnother")}</button></div>
+          {connecting === "" && <OnlineConnect status={status} onConnected={update} />}
+          <div className="card col" style={{ gap: 10 }}>
+            <div className="row wrap" style={{ gap: 18 }}>
+              <span><span className="muted small">{t("thisMonth")}</span><br /><strong>{u.cost > 0 || !u.unpriced ? t("aboutCost", { c: u.cost < 0.01 && u.requests ? "<0.01" : u.cost.toFixed(2) }) : "—"}</strong></span>
+              <span><span className="muted small">{t("requests")}</span><br /><strong>{u.requests}</strong></span>
+              <span><span className="muted small">{t("textSent")}</span><br /><strong>{((u.input + u.output) / 1000).toFixed(0)}k {t("tokens")}</strong></span>
             </div>
-          </details>
-        </div>
+            <span className="muted small">{t("costNote")}</span>
+          </div>
+        </>
       )}
+    </div>
+  );
+}
+
+/** One connected service: use it, change its key, disconnect it, and choose its models (advanced). */
+function ConnectionCard({ c, online, onChange, onChangeKey, children }: { c: Connection; online: boolean;
+  onChange: (s: OnlineStatus) => void; onChangeKey: () => void; children?: ReactNode }) {
+  const { t } = useI18n();
+  const [error, setError] = useState("");
+  const send = async (call: Promise<OnlineStatus>) => {
+    setError("");
+    try { onChange(await call); } catch (e) { setError(String(e).replace(/^Error: /, "")); }
+  };
+  const inUse = c.active && online;
+  return (
+    <div className="card col connection" style={{ gap: 10, borderColor: inUse ? "var(--accent)" : undefined }}>
+      <div className="row wrap" style={{ justifyContent: "space-between" }}>
+        <span className="row"><ProviderMark id={c.id} /><span className="col" style={{ gap: 0 }}>
+          <span className="row" style={{ gap: 6 }}><strong>{c.name}</strong>
+            {inUse && <span className="pill ok">{t("inUse")}</span>}
+            {!c.tested && <span className="pill">{t("notTested")}</span>}</span>
+          {c.key_locked ? <span className="muted small">{t("keyLocked")}</span> : <span className="muted small" dir="ltr">{c.key_hint}</span>}</span></span>
+        <span className="row">
+          {!inUse && <ActionButton className="btn primary" onClick={() => send(api.post<OnlineStatus>("/api/ai/online/use", { provider: c.id }))}>{t("useThis")}</ActionButton>}
+          <button className="btn" onClick={onChangeKey}>{t("changeKey")}</button>
+          <ActionButton className="btn" onClick={() => send(api.post<OnlineStatus>("/api/ai/online/disconnect", { provider: c.id }))}>{t("disconnect")}</ActionButton>
+        </span>
+      </div>
+      {error && <div className="error-box small">{error}</div>}
+      {children}
+      <details>
+        <summary className="small">{t("advanced")}</summary>
+        <div className="col" style={{ gap: 8, marginTop: 8 }}>
+          {(["fast", "review"] as const).map((role) => (
+            <label key={role} className="row small" style={{ justifyContent: "space-between" }}>
+              <span>{t(role === "fast" ? "modelForQuestions" : "modelForReview")}</span>
+              <select className="input" style={{ width: "auto", minHeight: 34 }} dir="ltr" value={c.models[role] ?? ""}
+                onChange={(e) => send(api.patch<OnlineStatus>("/api/ai/online/models", { provider: c.id, [role]: e.target.value }))}>
+                {c.available_models.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+      </details>
     </div>
   );
 }
@@ -227,8 +284,9 @@ export function OnlineProblem() {
 }
 
 function ProviderMark({ id }: { id: string }) {
-  const color = { anthropic: "#C96442", openai: "#10A37F", gemini: "#4285F4", openrouter: "#6467F2" }[id] ?? "#888";
-  const letter = { anthropic: "C", openai: "G", gemini: "G", openrouter: "O" }[id] ?? "?";
+  const color = { anthropic: "#C96442", openai: "#10A37F", gemini: "#4285F4", openrouter: "#6467F2",
+    deepseek: "#4D6BFE", groq: "#D9480F", xai: "#1F2328", mistral: "#E8590C" }[id] ?? "#888";
+  const letter = { anthropic: "C", openai: "G", gemini: "G", openrouter: "O", deepseek: "D", groq: "Gq", xai: "x", mistral: "M" }[id] ?? "?";
   return <span className="provider-mark" style={{ background: color }} aria-hidden="true">{letter}</span>;
 }
 
@@ -270,7 +328,9 @@ export function HomeAiSwitch() {
         <div className="modal-back" onClick={() => setConnecting(false)}>
           <div className="modal" style={{ maxWidth: 560 }} role="dialog" aria-label={t("aiService")} onClick={(e) => e.stopPropagation()}>
             <h2 style={{ fontSize: 19 }}>{t("aiService")}</h2>
-            <OnlineConnect status={status} onConnected={(s) => { statusCall = null; setStatus(s); setConnecting(false); }} />
+            {status.connections.length
+              ? <ChooseConnected status={status} onChange={(s) => { statusCall = null; setStatus(s); setConnecting(false); }} />
+              : <OnlineConnect status={status} onConnected={(s) => { statusCall = null; setStatus(s); setConnecting(false); }} />}
             <div className="row" style={{ justifyContent: "flex-end" }}><button className="btn" onClick={() => setConnecting(false)}>{t("cancel")}</button></div>
           </div>
         </div>

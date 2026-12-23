@@ -53,14 +53,16 @@ class Provider:
     key_url: str
     billing_url: str
     steps: tuple[str, ...]                          # pictures and texts of the "get a key" steps
-    key_prefixes: tuple[str, ...]                   # how its keys begin; the longest match wins
+    key_prefixes: tuple[str, ...]                   # how its keys begin, when they show it; the longest match wins
     fast: tuple[tuple[str, str], ...]               # model for Questions: (include, exclude) patterns, best first
     review: tuple[tuple[str, str], ...]             # model for Reviews; when none fits, the Questions model
     free_tier: bool = False
+    tested: bool = True                             # GrepLens was tried with a real key; shown to the user when not
     format: str = "openai"                          # how requests are written: "openai" or "anthropic"
     headers: dict = field(default_factory=dict)     # extra headers
     key_check: str = ""                             # address that checks the key, when the model list is public
     json_setting: bool = True                       # accepts the setting that asks for a JSON answer
+    image_models: str = r""                         # pattern of the models that can read an image (all, unless given)
     adjust: Callable[[str, dict], None] | None = None   # changes a request for this provider's newer models
 
 
@@ -80,6 +82,28 @@ def _adjust_gemini(model: str, body: dict) -> None:
         body["max_tokens"] += _THINKING_ROOM
 
 
+def _adjust_deepseek(model: str, body: dict) -> None:
+    if "flash" in model:  # answers without thinking first, which is on unless it is switched off
+        body["thinking"] = {"type": "disabled"}
+    else:
+        body["reasoning_effort"] = "low"
+        body["max_tokens"] += _THINKING_ROOM
+
+
+def _adjust_groq(model: str, body: dict) -> None:
+    if "gpt-oss" in model:
+        body["reasoning_effort"] = "low"
+        body["max_completion_tokens"] = body.pop("max_tokens") + _THINKING_ROOM
+    elif "qwen3" in model:  # its thinking would otherwise be part of the answer
+        body["reasoning_effort"] = "none"
+
+
+def _adjust_xai(model: str, body: dict) -> None:
+    body["max_completion_tokens"] = body.pop("max_tokens")  # counts the answer only, not the thinking
+    if re.match(r"grok-(4\.[3-9]$|[5-9])", model):
+        body["reasoning_effort"] = "low"
+
+
 _NONE = r"$^"
 PROVIDERS: dict[str, Provider] = {
     "anthropic": Provider(
@@ -92,7 +116,7 @@ PROVIDERS: dict[str, Provider] = {
         name="ChatGPT", company="OpenAI", base="https://api.openai.com/v1",
         key_url="https://platform.openai.com/api-keys",
         billing_url="https://platform.openai.com/settings/organization/billing/overview",
-        steps=("signIn", "addCredit", "createKey"), key_prefixes=("sk-",),
+        steps=("signIn", "addCredit", "createKey"), key_prefixes=("sk-", "sk-proj-", "sk-svcacct-"),
         fast=((r"^gpt-\d.*-mini$|^gpt-\d.*-mini-\d{4}", _SKIP), (r"^gpt-\d", _SKIP + r"|nano")),
         review=((r"^gpt-\d+(\.\d+)?$", _SKIP), (r"^gpt-\d", _SKIP + r"|mini|nano|pro")),
         adjust=_adjust_openai,
@@ -112,28 +136,65 @@ PROVIDERS: dict[str, Provider] = {
         review=((r"^anthropic/claude.*sonnet", _NONE), (r"^google/gemini.*pro", _SKIP)),
         headers={"HTTP-Referer": "https://github.com/swaidi/greplens", "X-Title": "GrepLens"}, key_check="/key",
     ),
+    "deepseek": Provider(
+        name="DeepSeek", company="DeepSeek", base="https://api.deepseek.com",
+        key_url="https://platform.deepseek.com/api_keys", billing_url="https://platform.deepseek.com/top_up",
+        steps=("signIn", "addCredit", "createKey"), key_prefixes=("sk-",),
+        fast=((r"^deepseek.*flash$", _NONE), (r"^deepseek", r"vision|exp")), review=((r"^deepseek.*pro$", _NONE),),
+        tested=False, adjust=_adjust_deepseek,
+    ),
+    "groq": Provider(  # open models on fast hardware; not to be confused with xAI's Grok
+        name="Groq", company="Groq", base="https://api.groq.com/openai/v1",
+        key_url="https://console.groq.com/keys", billing_url="https://console.groq.com/settings/billing",
+        steps=("signIn", "createKey", "copyKey"), key_prefixes=("gsk_",),
+        fast=((r"^openai/gpt-oss-120b$", _NONE), (r"^llama.*versatile$", _NONE), (r"^qwen/", _NONE), (r"^openai/gpt-oss", r"safeguard")),
+        review=((r"^openai/gpt-oss-120b$", _NONE),),
+        tested=False, image_models=r"^qwen/", adjust=_adjust_groq,
+    ),
+    "xai": Provider(
+        name="Grok", company="xAI", base="https://api.x.ai/v1",
+        key_url="https://console.x.ai/team/default/api-keys", billing_url="https://console.x.ai/team/default/billing",
+        steps=("signIn", "addCredit", "createKey"), key_prefixes=("xai-",),
+        # "4.20" is older than "4.7": versions with one digit after the point come first
+        fast=((r"^grok-\d+\.\d$", _NONE), (r"^grok-\d", r"multi-agent|image|video|code|build")), review=((r"^grok-\d+\.\d$", _NONE),),
+        tested=False, adjust=_adjust_xai,
+    ),
+    "mistral": Provider(
+        name="Mistral", company="Mistral AI", base="https://api.mistral.ai/v1",
+        key_url="https://console.mistral.ai/api-keys", billing_url="https://console.mistral.ai",
+        steps=("signIn", "addCredit", "createKey"), key_prefixes=(),
+        fast=((r"^mistral-small-latest$", _NONE), (r"^mistral-small", _NONE), (r"^mistral-medium", _NONE)),
+        review=((r"^mistral-medium-latest$", _NONE), (r"^mistral-medium", _NONE), (r"^mistral-large", _NONE)),
+        tested=False,
+    ),
 }
 
 # the only pages GrepLens opens in the browser for a provider
 ALLOWED_URLS = {url for p in PROVIDERS.values() for url in (p.key_url, p.billing_url)}
 
 
-def names() -> str:
-    """"Claude, ChatGPT, Gemini or OpenRouter", for messages."""
-    *most, last = [p.name for p in PROVIDERS.values()]
-    return f"{', '.join(most)} or {last}"
-
-
 def for_interface() -> dict:
     """What the connection screen shows, in the order it is shown."""
     return {pid: {"name": p.name, "company": p.company, "key_url": p.key_url, "steps": list(p.steps),
-                  "free_tier": p.free_tier, "key_prefixes": list(p.key_prefixes)} for pid, p in PROVIDERS.items()}
+                  "free_tier": p.free_tier, "tested": p.tested, "key_prefixes": list(p.key_prefixes)} for pid, p in PROVIDERS.items()}
+
+
+def candidates(key: str) -> list[str]:
+    """The providers whose keys begin like this one. DeepSeek's and older ChatGPT keys both begin with "sk-"."""
+    key = key.strip()
+    matches = [(len(prefix), pid) for pid, p in PROVIDERS.items() for prefix in p.key_prefixes if key.startswith(prefix)]
+    longest = max((size for size, _ in matches), default=0)
+    return [pid for size, pid in matches if size == longest]
 
 
 def detect(key: str) -> str | None:
-    key = key.strip()
-    matches = [(len(prefix), pid) for pid, p in PROVIDERS.items() for prefix in p.key_prefixes if key.startswith(prefix)]
-    return max(matches)[1] if matches else None
+    """The provider this key belongs to, when only one fits."""
+    found = candidates(key)
+    return found[0] if len(found) == 1 else None
+
+
+def reads_images(provider: str, model: str) -> bool:
+    return bool(re.search(PROVIDERS[provider].image_models, model))
 
 
 def choose(provider: str, ids: list[str]) -> dict:
@@ -169,7 +230,7 @@ def list_models(provider: str, key: str) -> list[str]:
     if listing.status_code != 200:
         raise OnlineError(_explain(p, listing.status_code, listing.text))
     ids = [str(m.get("id", "")).removeprefix("models/") for m in listing.json().get("data", [])]
-    return [i for i in ids if i]
+    return list(dict.fromkeys(i for i in ids if i))
 
 
 def send(provider: str, key: str, model: str, messages: list[dict], *, max_tokens: int, temperature: float,
@@ -223,13 +284,13 @@ def _send_openai(p: Provider, key: str, model: str, messages: list[dict], max_to
             data = _post(p, f"{p.base}/chat/completions", _headers(p, key), body).json()
             break
         except _Unsupported as exc:
-            if "temperature" in exc.text and "temperature" in body:
+            if exc.names("temperature") and "temperature" in body:
                 body.pop("temperature")
-            elif "max_tokens" in exc.text and "max_tokens" in body:
+            elif exc.names("max_tokens") and "max_tokens" in body:
                 body["max_completion_tokens"] = body.pop("max_tokens") + _THINKING_ROOM
-            elif "reasoning_effort" in exc.text and "reasoning_effort" in body:
+            elif exc.names("reasoning_effort") and "reasoning_effort" in body:
                 body.pop("reasoning_effort")
-            elif "response_format" in exc.text and "response_format" in body:
+            elif exc.names("response_format") and "response_format" in body:
                 body.pop("response_format")
             else:
                 raise OnlineError(_explain(p, 400, exc.text)) from None
@@ -237,6 +298,8 @@ def _send_openai(p: Provider, key: str, model: str, messages: list[dict], max_to
         raise OnlineError("The online service did not accept the request.")
     choice = (data.get("choices") or [{}])[0]
     text = (choice.get("message") or {}).get("content") or ""
+    if isinstance(text, list):  # Mistral's thinking models answer in parts: keep the answer, not the thinking
+        text = "".join(str(part.get("text") or "") for part in text if part.get("type") == "text")
     used = data.get("usage") or {}
     return text.strip(), used.get("prompt_tokens", 0), used.get("completion_tokens", 0)
 
@@ -245,6 +308,10 @@ class _Unsupported(Exception):
     def __init__(self, text: str):
         super().__init__(text)
         self.text = text
+
+    def names(self, setting: str) -> bool:
+        """Whether the refusal is about this setting, written as max_tokens or as maxTokens."""
+        return setting in self.text or setting.replace("_", "") in self.text.lower()
 
 
 _UNSUPPORTED = r"unsupported|not supported|does not support|deprecated|unrecognized|unknown|invalid.*(param|argument)"
@@ -276,7 +343,8 @@ NETWORK_MESSAGE = "GrepLens can't reach the online service. Check the internet c
 
 
 def _no_credit(text: str) -> bool:
-    return bool(re.search(r"credit|quota|billing|balance|insufficient|payment", text, re.I))
+    words = re.sub(r"https?://\S+", "", text)  # a link to a billing page is often offered with other problems
+    return bool(re.search(r"credit|quota|billing|balance|insufficient|payment", words, re.I))
 
 
 def _explain(p: Provider, code: int, text: str) -> str:
@@ -287,6 +355,8 @@ def _explain(p: Provider, code: int, text: str) -> str:
         return f"This {p.name} account has no credit left. Add credit on the {p.name} billing page, then try again."
     if code == 429:
         return f"{p.name} is receiving too many requests from this key. Wait a minute and try again."
+    if code == 413:
+        return f"This is too much text at once for this {p.name} key's limits. Try a shorter document, or another service."
     if code == 404:
         return f"The model chosen for {p.name} is no longer available. Open Settings > Online AI and connect again."
     if code >= 500:

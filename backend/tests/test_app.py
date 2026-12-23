@@ -494,11 +494,11 @@ def test_online_ai_connect_route_and_keep_local(client, workspace, pdf_doc, monk
     assert providers.detect("sk-ant-api03-x") == "anthropic" and providers.detect("AIzaXYZ") == "gemini"
     assert providers.detect("sk-or-v1-x") == "openrouter" and providers.detect("sk-proj-x") == "openai"
     bad = client.post("/api/ai/online/connect", json={"key": "hello"})
-    assert bad.status_code == 422 and "doesn't look like a key" in bad.json()["detail"]
+    assert bad.status_code == 422 and "Choose the service" in bad.json()["detail"]
     wrong = client.post("/api/ai/online/connect", json={"key": "sk-ant-api03-abc", "provider": "gemini"})
     assert wrong.status_code == 422 and "This key is for Claude" in wrong.json()["detail"]
     st = client.post("/api/ai/online/connect", json={"key": " sk-ant-api03-abcdefghijk "}).json()
-    assert st["provider"] == "anthropic" and st["source"] == "online" and st["key_hint"].startswith("sk-ant-")
+    assert st["provider"] == "anthropic" and st["source"] == "online" and st["connections"][0]["key_hint"].startswith("sk-ant-")
     assert "abcdefghijk" not in str(client.get("/api/settings").json())  # the key is never in the settings file
     # questions go online, and usage is counted
     client.post(f"/api/documents/{pdf_doc['id']}/ask", json={"question": "What is the contract value?"})
@@ -1185,9 +1185,8 @@ def test_each_provider_is_one_entry(client, monkeypatch):
                              billing_url="https://ai.example/billing", steps=("signIn",), key_prefixes=("sk-sample-",),
                              fast=(("small", "$^"),), review=(("large", "$^"),))
     monkeypatch.setitem(providers.PROVIDERS, "sample", new)
-    assert providers.detect("sk-sample-123") == "sample" and providers.detect("sk-123") == "openai"
+    assert providers.detect("sk-sample-123") == "sample" and providers.candidates("sk-123") == ["openai", "deepseek"]
     assert client.get("/api/ai/online").json()["providers"]["sample"]["key_prefixes"] == ["sk-sample-"]
-    assert providers.names().endswith("or Sample AI")
     assert providers.choose("sample", ["small-1", "small-2", "large-1"]) == {"fast": "small-2", "review": "large-1"}
     sent = []
     monkeypatch.setattr(httpx, "post", lambda url, headers=None, json=None, timeout=None: (sent.append((url, json)), httpx.Response(
@@ -1205,3 +1204,101 @@ def test_claude_refusing_a_setting_is_explained(monkeypatch):
     monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(400, text="max_tokens: not supported"))
     with pytest.raises(providers.OnlineError, match="Claude could not complete the request"):
         providers.send("anthropic", "k", "claude-haiku-5-5", [{"role": "user", "content": "Hi"}], max_tokens=9, temperature=0)
+
+
+@pytest.fixture
+def online_keys(monkeypatch):
+    """Keys kept in memory, and the online settings put back afterwards."""
+    from greplens import keystore, online
+    from greplens.config import load_settings, save_settings
+    before = {k: load_settings().get(k) for k in ("online", "ai_source")}
+    store = {}
+    monkeypatch.setattr(keystore, "get", lambda name: store.get(name))
+    monkeypatch.setattr(keystore, "put", lambda name, value: store.__setitem__(name, value))
+    monkeypatch.setattr(keystore, "delete", lambda name: store.pop(name, None))
+    save_settings({"online": {}, "ai_source": "local"})
+    online.set_workspace(None)
+    yield store
+    save_settings(before)
+
+
+def test_several_providers(client, online_keys):
+    from greplens import online
+
+    def post(path, **body):
+        return client.post(f"/api/ai/online/{path}", json=body)
+    assert post("connect", key="gsk_abcdefghijklmnop").json()["provider"] == "groq"  # the first is used at once
+    # a key that several services could have made needs a choice; the wrong choice is explained
+    assert "ChatGPT and DeepSeek" in post("connect", key="sk-abcdefghijklmnop").json()["detail"]
+    assert "This key is for Claude" in post("connect", key="sk-ant-abcdefghijklmnop", provider="deepseek").json()["detail"]
+    # connecting another one does not change where documents go
+    st = post("connect", key="sk-abcdefghijklmnop", provider="deepseek").json()
+    assert st["provider"] == "groq" and [c["id"] for c in st["connections"]] == ["groq", "deepseek"]
+    assert online.target("fast")["provider"] == "groq"
+    st = post("connect", key="AnyShapeOfKey12345678", provider="mistral").json()
+    assert len(st["connections"]) == 3 and not any(c["tested"] for c in st["connections"])
+    # choosing one, and its own models
+    assert post("use", provider="deepseek").json()["provider"] == "deepseek"
+    client.patch("/api/ai/online/models", json={"provider": "mistral", "fast": "other"})
+    assert online.target("fast") == {"provider": "deepseek", "key": "sk-abcdefghijklmnop", "model": "fake-fast"}
+    assert next(c for c in online.status()["connections"] if c["id"] == "mistral")["models"]["fast"] == "other"
+    assert post("use", provider="openai").status_code == 503
+    # removing one that is not in use changes nothing else; removing the one in use goes back to this computer
+    assert post("disconnect", provider="mistral").json()["provider"] == "deepseek" and "mistral" not in online_keys
+    st = post("disconnect", provider="deepseek").json()
+    assert st["provider"] is None and st["source"] == "local" and [c["id"] for c in st["connections"]] == ["groq"]
+    assert online.target("fast") is None
+
+
+def test_settings_from_before_several_providers(online_keys):
+    from greplens import online
+    from greplens.config import load_settings, save_settings
+    online_keys.update(anthropic="sk-ant-abcdefghijklmnop", gemini="AIzaabcdefghijklmnop")
+    old = {"provider": "anthropic", "models": {"fast": "claude-haiku-5-5", "review": "claude-sonnet-5-5"}, "available": ["claude-haiku-5-5"]}
+    save_settings({"online": old, "ai_source": "online"})
+    st = online.status()
+    assert st["provider"] == "anthropic" and st["connections"][0]["models"] == old["models"]
+    assert online.target("review")["model"] == "claude-sonnet-5-5"
+    online.connect("AIzaabcdefghijklmnop")
+    saved = load_settings()["online"]  # an older version still finds its three settings
+    assert {k: saved[k] for k in old} == old and set(saved["connections"]) == {"anthropic", "gemini"}
+
+
+def test_new_providers_requests(monkeypatch):
+    import httpx
+    from greplens import providers
+    assert providers.choose("deepseek", ["deepseek-flash", "deepseek-v4-pro", "deepseek-v4-flash-vision-exp"]) == \
+        {"fast": "deepseek-flash", "review": "deepseek-v4-pro"}
+    assert providers.choose("groq", ["whisper-large-v3", "openai/gpt-oss-20b", "openai/gpt-oss-safeguard-20b", "openai/gpt-oss-120b",
+                                     "qwen/qwen3.8-27b", "canopylabs/orpheus-arabic-saudi"])["review"] == "openai/gpt-oss-120b"
+    assert providers.choose("xai", ["grok-4.20-0309-reasoning", "grok-4.7", "grok-4.6", "grok-build-0.1", "latest"]) == \
+        {"fast": "grok-4.7", "review": "grok-4.7"}
+    assert providers.choose("mistral", ["mistral-small-2603", "mistral-small-latest", "mistral-medium-latest", "mistral-large-latest"]) == \
+        {"fast": "mistral-small-latest", "review": "mistral-medium-latest"}
+    sent, answers = [], []
+
+    def post(url, headers=None, json=None, timeout=None):
+        sent.append((url, dict(json)))
+        return answers.pop(0) if answers else httpx.Response(200, json={"choices": [{"message": {"content": "Hi"}}], "usage": {}})
+    monkeypatch.setattr(httpx, "post", post)
+
+    def body(provider, model):
+        providers.send(provider, "k", model, [{"role": "user", "content": "Hi"}], max_tokens=100, temperature=0.2, json_mode=True)
+        return sent[-1][1]
+    assert body("deepseek", "deepseek-flash")["thinking"] == {"type": "disabled"} and sent[-1][0] == "https://api.deepseek.com/chat/completions"
+    assert body("deepseek", "deepseek-v4-pro")["max_tokens"] == 4100
+    assert body("groq", "openai/gpt-oss-120b")["reasoning_effort"] == "low" and "max_tokens" not in sent[-1][1]
+    assert body("xai", "grok-4.7")["max_completion_tokens"] == 100
+    # a refusal that spells the setting differently
+    answers.append(httpx.Response(400, text="Model grok-4.7 does not support parameter reasoningEffort."))
+    assert "reasoning_effort" not in body("xai", "grok-4.7")
+    # an answer in parts keeps the answer only
+    answers.append(httpx.Response(200, json={"choices": [{"message": {"content": [
+        {"type": "thinking", "thinking": [{"type": "text", "text": "hmm"}]}, {"type": "text", "text": "Yes"}]}}]}))
+    assert providers.send("mistral", "k", "mistral-small-latest", [{"role": "user", "content": "?"}], max_tokens=9, temperature=0)[0] == "Yes"
+    # a link to a billing page does not mean that the credit is used up
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    answers += [httpx.Response(429, text="Rate limit reached. Upgrade at https://console.groq.com/settings/billing")] * 3
+    with pytest.raises(providers.OnlineError, match="too many requests"):
+        body("groq", "openai/gpt-oss-120b")
+    assert not providers.reads_images("groq", "openai/gpt-oss-120b") and providers.reads_images("openai", "gpt-5.5-mini")

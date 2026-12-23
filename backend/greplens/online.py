@@ -18,6 +18,7 @@ from .providers import OnlineError
 
 # rough prices in US dollars per million tokens (input, output), by model family; shown as "about"
 PRICES = [
+    (r"gpt-oss", None),  # an open model: each provider has its own price
     (r"claude.*haiku", (1.0, 5.0)), (r"claude.*sonnet", (2.0, 10.0)), (r"claude.*opus", (5.0, 25.0)),
     (r"gpt.*nano", (0.05, 0.4)), (r"gpt.*mini", (0.25, 2.0)), (r"gpt", (1.25, 10.0)),
     (r"gemini.*flash.*lite", (0.1, 0.4)), (r"gemini.*flash", (0.3, 2.5)), (r"gemini.*pro", (1.25, 10.0)),
@@ -33,7 +34,22 @@ def set_workspace(workspace_id: str | None) -> None:
 
 
 def config() -> dict:
-    return load_settings().get("online") or {}
+    """{"active": the provider in use or None, "connections": {provider: {"models", "available"}}}.
+
+    The provider in use is also stored on its own ("provider", "models", "available"), the only form before 0.4.0:
+    settings from an older version are read as one connection, and an older version finds what it expects.
+    """
+    saved = load_settings().get("online") or {}
+    connections = {k: v for k, v in (saved.get("connections") or {}).items() if k in providers.PROVIDERS}
+    active = saved.get("provider") if saved.get("provider") in providers.PROVIDERS else None
+    if active:
+        connections[active] = {"models": saved.get("models") or {}, "available": saved.get("available") or []}
+    return {"active": active, "connections": connections}
+
+
+def _save(active: str | None, connections: dict, **more) -> None:
+    current = {"provider": active, **connections[active]} if active else {}
+    save_settings({"online": {**current, "connections": connections}, **more})
 
 
 LOCKED = ("Your key is in the system keyring, which is locked. Unlock it when your computer asks, then try again. "
@@ -58,21 +74,23 @@ def _key(provider: str) -> str | None:
 def status() -> dict:
     """What the interface shows. It never opens the keyring's window: a locked key counts as connected."""
     cfg = config()
-    provider = cfg.get("provider")
-    key, locked = None, False
-    try:
-        key = keystore.get(provider) if provider else None
-    except keystore.KeyringLocked:
-        locked = True
-    connected = bool(key) or locked
+    connected = []
+    for pid, conn in cfg["connections"].items():
+        key, locked = None, False
+        try:
+            key = keystore.get(pid)
+        except keystore.KeyringLocked:
+            locked = True
+        if key or locked:
+            p = providers.PROVIDERS[pid]
+            connected.append({"id": pid, "name": p.name, "tested": p.tested, "key_hint": _hint(key), "key_locked": locked,
+                              "models": conn["models"], "available_models": conn["available"], "active": pid == cfg["active"]})
+    active = next((c for c in connected if c["active"]), None)
     return {
         "source": load_settings().get("ai_source", "local"),
-        "provider": provider if connected else None,
-        "provider_name": providers.PROVIDERS[provider].name if connected else None,
-        "models": cfg.get("models", {}) if connected else {},
-        "available_models": cfg.get("available", []) if connected else [],
-        "key_hint": _hint(key),
-        "key_locked": locked,
+        "provider": active["id"] if active else None,
+        "provider_name": active["name"] if active else None,
+        "connections": connected,
         "key_storage": keystore.storage(),  # windows | keyring | file (not encrypted)
         "usage": usage(),
         "last_error": last_error if last_error and time.time() - last_error.get("at", 0) < 600 else None,
@@ -102,11 +120,11 @@ def target(role: str) -> dict | None:
         if not row or row.get("local_only"):
             return None
     cfg = config()
-    provider = cfg.get("provider")
+    provider = cfg["active"]
     key = _key(provider) if provider else None
     if not key:
         return None
-    models = cfg.get("models", {})
+    models = cfg["connections"][provider]["models"]
     model = models.get(role) or models.get("fast")
     return {"provider": provider, "key": key, "model": model} if model else None
 
@@ -124,17 +142,22 @@ def _log(message: str) -> None:
 
 
 def connect(key: str, provider: str | None = None) -> dict:
-    """Check a key, choose good models for each job, and save the key securely."""
+    """Check a key, choose good models for each job, and save the key securely.
+
+    The first provider is used at once. A further one waits until the user chooses it: connecting it must not change
+    where documents go.
+    """
     key = re.sub(r"\s+", "", key or "")
-    found = providers.detect(key)
-    provider = provider or found
+    found = providers.candidates(key)
     if not key:
         raise OnlineError("Paste your key first.")
+    if not provider and len(found) > 1:
+        raise OnlineError(f"Choose the service first: keys from {' and '.join(providers.PROVIDERS[f].name for f in found)} look alike.")
+    provider = provider or providers.detect(key)
     if provider not in providers.PROVIDERS:
-        raise OnlineError(f"This doesn't look like a key from {providers.names()}. "
-                          "Copy the whole key again from the service's key page.")
-    if found and found != provider:
-        raise OnlineError(f"This key is for {providers.PROVIDERS[found].name}, not {providers.PROVIDERS[provider].name}. "
+        raise OnlineError("GrepLens can't tell which service this key is from. Choose the service, then paste the key again.")
+    if found and provider not in found:
+        raise OnlineError(f"This key is for {providers.PROVIDERS[found[0]].name}, not {providers.PROVIDERS[provider].name}. "
                           "Choose that service, or paste the other key.")
     _log(f"connect: {provider}, key of {len(key)} characters")
     try:
@@ -162,27 +185,48 @@ def connect(key: str, provider: str | None = None) -> dict:
     except Exception as exc:
         _log(f"connect: failed: {exc!r}")
         raise OnlineError(f"GrepLens could not finish connecting: {exc}") from exc
-    save_settings({"online": {"provider": provider, "models": models, "available": available[:200]}, "ai_source": "online"})
+    cfg = config()
+    first = status()["provider"] is None  # none in use, or its key is gone
+    cfg["connections"][provider] = {"models": models, "available": available[:200]}
+    _save(provider if first else cfg["active"], cfg["connections"], **({"ai_source": "online"} if first else {}))
     last_error.clear()
     return status()
 
 
-def disconnect() -> dict:
+def use(provider: str) -> dict:
+    """Send questions and reviews to this connected provider."""
     cfg = config()
-    if cfg.get("provider"):
-        try:
-            keystore.delete(cfg["provider"])
-        except keystore.KeyringLocked:
-            raise OnlineError("The key was not removed, because the system keyring is locked. "
-                              "Try again, and unlock the keyring when your computer asks.") from None
-    save_settings({"online": {}, "ai_source": "local"})
+    if provider not in cfg["connections"]:
+        raise OnlineError("Connect this service first.")
+    _save(provider, cfg["connections"], ai_source="online")
+    last_error.clear()
     return status()
 
 
-def set_models(models: dict) -> dict:
+def disconnect(provider: str | None = None) -> dict:
+    """Remove a provider and its key. When it was in use, the AI on this computer is used next, not another provider."""
     cfg = config()
-    cfg["models"] = {**cfg.get("models", {}), **{k: v for k, v in models.items() if k in ("fast", "review") and v}}
-    save_settings({"online": cfg})
+    provider = provider or cfg["active"]
+    if provider in cfg["connections"]:
+        try:
+            keystore.delete(provider)
+        except keystore.KeyringLocked:
+            raise OnlineError("The key was not removed, because the system keyring is locked. "
+                              "Try again, and unlock the keyring when your computer asks.") from None
+        del cfg["connections"][provider]
+        if provider == cfg["active"]:
+            _save(None, cfg["connections"], ai_source="local")
+        else:
+            _save(cfg["active"], cfg["connections"])
+    return status()
+
+
+def set_models(provider: str, models: dict) -> dict:
+    cfg = config()
+    if provider in cfg["connections"]:
+        conn = cfg["connections"][provider]
+        conn["models"] = {**conn["models"], **{k: v for k, v in models.items() if k in ("fast", "review") and v}}
+        _save(cfg["active"], cfg["connections"])
     return status()
 
 
