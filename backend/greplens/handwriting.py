@@ -139,11 +139,7 @@ def recognize_online(strokes: list[dict], lang: str, workspace_id: str | None) -
     from .export_docx import handwriting_png
     data = base64.b64encode(handwriting_png(strokes)).decode()
     words = PROMPT.format(lang=" (Arabic)" if lang == "ar" else "")
-    if target["provider"] == "anthropic":
-        content = [{"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": data}},
-                   {"type": "text", "text": words}]
-    else:
-        content = [{"type": "text", "text": words}, {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{data}"}}]
+    content = [{"type": "png", "data": data}, {"type": "text", "text": words}]
     activity.log("internet", "Sent a handwritten note (as an image) to the online AI to read it", provider=target["provider"])
     text = online.chat(target, "fast", [{"role": "user", "content": content}], max_tokens=400, temperature=0, json_mode=False)
     return text.strip().strip('"“”')

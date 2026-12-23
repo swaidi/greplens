@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import re
 
-from . import db, index, instructions, llm, online
+from . import db, index, instructions, llm, online, providers
 from .ingest import segments_of
 from .jobs import Job, task
 from .review import locate
@@ -42,7 +42,7 @@ def _local() -> bool:
 
 def _provider_name() -> str:
     t = online.target("fast")
-    return online.PROVIDERS[t["provider"]]["name"] if t else "local"
+    return providers.PROVIDERS[t["provider"]].name if t else "local"
 
 
 def _limits() -> tuple[int, int]:

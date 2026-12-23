@@ -23,7 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import activity, bookmarks, events, network, removal
-from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, penlog, profiles, problems, qa, skills, review, translate, updates
+from . import __version__, create, db, engine, instructions, jobs, tools, export_docx, handwriting, hardware, online, ingest, models, package, penlog, profiles, problems, providers, qa, skills, review, translate, updates
 from .config import API_PORT, load_settings, save_settings
 
 @asynccontextmanager
@@ -570,7 +570,7 @@ def ai_source(body: dict):
 def open_url(body: dict):
     """Open a service's key or billing page in the user's browser."""
     url = str(body.get("url", ""))
-    if url not in online.ALLOWED_URLS:
+    if url not in providers.ALLOWED_URLS:
         raise HTTPException(400, "This address can't be opened from GrepLens.")
     try:
         if sys.platform.startswith("linux"):

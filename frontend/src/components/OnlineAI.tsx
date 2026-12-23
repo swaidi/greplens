@@ -9,9 +9,8 @@ export type OnlineStatus = {
   models: { fast?: string; review?: string }; available_models: string[]; key_hint: string;
   usage: { input: number; output: number; cost: number; requests: number; unpriced?: number };
   last_error: { message: string; can_use_local: boolean } | null;
-  providers: Record<string, { name: string; company: string; key_url: string; steps: string[]; free_tier: boolean }>;
+  providers: Record<string, { name: string; company: string; key_url: string; steps: string[]; free_tier: boolean; key_prefixes: string[] }>;
 };
-const ORDER = ["anthropic", "openai", "gemini", "openrouter"];
 
 let statusCall: Promise<OnlineStatus> | null = null;
 export const onlineStatus = (fresh = false) => {
@@ -83,7 +82,8 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
   };
   const detect = (value: string) => {
     const v = value.trim();
-    return v.startsWith("sk-ant-") ? "anthropic" : v.startsWith("sk-or-") ? "openrouter" : v.startsWith("AIza") ? "gemini" : v.startsWith("sk-") ? "openai" : null;
+    const matches = Object.entries(status.providers).flatMap(([id, x]) => x.key_prefixes.filter((k) => v.startsWith(k)).map((k) => ({ id, size: k.length })));
+    return matches.sort((a, b) => b.size - a.size)[0]?.id ?? null;
   };
 
   if (done) {
@@ -98,7 +98,7 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
     <div className="card col online-connect" style={{ gap: 14 }}>
       <strong>{t("chooseService")}</strong>
       <div className="provider-grid">
-        {ORDER.filter((k) => status.providers[k]).map((k) => (
+        {Object.keys(status.providers).map((k) => (
           <button key={k} className={`provider ${provider === k ? "on" : ""}`} aria-pressed={provider === k}
             onClick={() => { setProvider(k); setError(""); setTimeout(() => keyBox.current?.focus(), 50); }}>
             <ProviderMark id={k} />
