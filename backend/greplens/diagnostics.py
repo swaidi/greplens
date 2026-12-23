@@ -38,8 +38,8 @@ def _tail(text: str, limit: int = 200_000) -> str:
 
 def _key_present() -> bool:
     try:
-        from . import keystore
-        return any(bool(keystore.get(p)) for p in ("anthropic", "openai", "gemini", "openrouter"))
+        from . import keystore, providers
+        return any(bool(keystore.get(p)) for p in providers.PROVIDERS)
     except Exception:
         return False
 

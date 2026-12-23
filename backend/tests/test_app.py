@@ -486,13 +486,13 @@ def test_sticky_note_and_pen_setting(client, pdf_doc):
 
 
 def test_online_ai_connect_route_and_keep_local(client, workspace, pdf_doc, monkeypatch):
-    from greplens import online
+    from greplens import providers
     store = {}
     monkeypatch.setattr("greplens.keystore.get", lambda name: store.get(name))
     monkeypatch.setattr("greplens.keystore.put", lambda name, value: store.__setitem__(name, value))
     monkeypatch.setattr("greplens.keystore.delete", lambda name: store.pop(name, None))
-    assert online.detect("sk-ant-api03-x") == "anthropic" and online.detect("AIzaXYZ") == "gemini"
-    assert online.detect("sk-or-v1-x") == "openrouter" and online.detect("sk-proj-x") == "openai"
+    assert providers.detect("sk-ant-api03-x") == "anthropic" and providers.detect("AIzaXYZ") == "gemini"
+    assert providers.detect("sk-or-v1-x") == "openrouter" and providers.detect("sk-proj-x") == "openai"
     bad = client.post("/api/ai/online/connect", json={"key": "hello"})
     assert bad.status_code == 422 and "doesn't look like a key" in bad.json()["detail"]
     wrong = client.post("/api/ai/online/connect", json={"key": "sk-ant-api03-abc", "provider": "gemini"})
@@ -515,22 +515,22 @@ def test_online_ai_connect_route_and_keep_local(client, workspace, pdf_doc, monk
 
 
 def test_online_model_choice():
-    from greplens.online import _choose
-    ant = _choose("anthropic", ["claude-haiku-4-5", "claude-sonnet-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"])
+    from greplens.providers import choose
+    ant = choose("anthropic", ["claude-haiku-4-5", "claude-sonnet-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5"])
     assert ant == {"fast": "claude-haiku-5-5", "review": "claude-sonnet-5-5"}
-    oai = _choose("openai", ["gpt-4o", "gpt-5", "gpt-5-mini", "gpt-5.5", "gpt-5.5-mini", "gpt-5.5-nano", "gpt-5.5-pro",
+    oai = choose("openai", ["gpt-4o", "gpt-5", "gpt-5-mini", "gpt-5.5", "gpt-5.5-mini", "gpt-5.5-nano", "gpt-5.5-pro",
                              "gpt-realtime", "gpt-5-codex", "gpt-image-1"])
     assert oai == {"fast": "gpt-5.5-mini", "review": "gpt-5.5"}
-    gem = _choose("gemini", ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-3-flash", "gemini-3-pro-preview",
+    gem = choose("gemini", ["gemini-2.5-flash", "gemini-3-flash-preview", "gemini-3-flash", "gemini-3-pro-preview",
                              "gemini-3-flash-lite", "gemini-embedding-001", "gemini-2.5-pro"])
     assert gem == {"fast": "gemini-3-flash", "review": "gemini-3-pro-preview"}
-    orr = _choose("openrouter", ["anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5", "google/gemini-3-flash"])
+    orr = choose("openrouter", ["anthropic/claude-haiku-5.5", "anthropic/claude-sonnet-5.5", "google/gemini-3-flash"])
     assert orr == {"fast": "anthropic/claude-haiku-5.5", "review": "anthropic/claude-sonnet-5.5"}
 
 
 def test_online_requests_adapt_and_explain(monkeypatch):
     import httpx
-    from greplens import online
+    from greplens import providers
     sent = []
 
     def fake_post(url, headers=None, json=None, timeout=None):
@@ -546,13 +546,13 @@ def test_online_requests_adapt_and_explain(monkeypatch):
 
     monkeypatch.setattr(httpx, "post", fake_post)
     msgs = [{"role": "system", "content": "Be brief."}, {"role": "user", "content": "Hi"}]
-    assert online._send("anthropic", "k", "claude-haiku-5-5", msgs, max_tokens=50, temperature=0.2)[0] == "Hello"
-    assert online._send("openai", "k", "gpt-9-mini", msgs, max_tokens=50, temperature=0.2)[0] == "Hi"
+    assert providers.send("anthropic", "k", "claude-haiku-5-5", msgs, max_tokens=50, temperature=0.2)[0] == "Hello"
+    assert providers.send("openai", "k", "gpt-9-mini", msgs, max_tokens=50, temperature=0.2)[0] == "Hi"
     assert "temperature" not in sent[-1][1] and len(sent) == 3  # retried once without the setting
     try:
-        online._send("openrouter", "k", "credit-test", msgs, max_tokens=50, temperature=0.2)
+        providers.send("openrouter", "k", "credit-test", msgs, max_tokens=50, temperature=0.2)
         raise AssertionError("expected an error")
-    except online.OnlineError as exc:
+    except providers.OnlineError as exc:
         assert "no credit" in str(exc)
 
 
@@ -578,11 +578,11 @@ def test_models_found_after_skipping_setup(client, tmp_path):
 
 def test_claude_request_has_no_temperature_and_home_folder_expands(client, monkeypatch, tmp_path):
     import httpx
-    from greplens import online
+    from greplens import providers
     sent = []
     monkeypatch.setattr(httpx, "post", lambda url, headers=None, json=None, timeout=None: (sent.append(json), httpx.Response(
         200, json={"content": [{"type": "text", "text": "OK"}], "usage": {}}))[1])
-    online._send("anthropic", "k", "claude-haiku-5-5", [{"role": "user", "content": "Hi"}], max_tokens=20, temperature=0)
+    providers.send("anthropic", "k", "claude-haiku-5-5", [{"role": "user", "content": "Hi"}], max_tokens=20, temperature=0)
     assert "temperature" not in sent[-1]
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("USERPROFILE", str(tmp_path))  # the home folder on Windows
@@ -1174,3 +1174,34 @@ def test_skills_keep_their_stored_name(client, workspace, pdf_doc):
     finally:
         db.execute("DELETE FROM workspaces WHERE id = 'old-ws'")
         db.execute("DELETE FROM chats WHERE id = 'old-chat'")
+
+
+def test_each_provider_is_one_entry(client, monkeypatch):
+    """A provider that follows the OpenAI format needs one entry: the key screen, detection, the model choice, requests
+    and the pages that may be opened all follow from it."""
+    import httpx
+    from greplens import providers
+    new = providers.Provider(name="Sample AI", company="Sample", base="https://ai.example/v1", key_url="https://ai.example/keys",
+                             billing_url="https://ai.example/billing", steps=("signIn",), key_prefixes=("sk-sample-",),
+                             fast=(("small", "$^"),), review=(("large", "$^"),))
+    monkeypatch.setitem(providers.PROVIDERS, "sample", new)
+    assert providers.detect("sk-sample-123") == "sample" and providers.detect("sk-123") == "openai"
+    assert client.get("/api/ai/online").json()["providers"]["sample"]["key_prefixes"] == ["sk-sample-"]
+    assert providers.names().endswith("or Sample AI")
+    assert providers.choose("sample", ["small-1", "small-2", "large-1"]) == {"fast": "small-2", "review": "large-1"}
+    sent = []
+    monkeypatch.setattr(httpx, "post", lambda url, headers=None, json=None, timeout=None: (sent.append((url, json)), httpx.Response(
+        200, json={"choices": [{"message": {"content": "Hi"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 1}}))[1])
+    picture = [{"type": "png", "data": "QUJD"}, {"type": "text", "text": "Read this"}]
+    assert providers.send("sample", "k", "small-2", [{"role": "user", "content": picture}], max_tokens=9, temperature=0) == ("Hi", 3, 1)
+    assert sent[0][0] == "https://ai.example/v1/chat/completions"
+    assert sent[0][1]["messages"][0]["content"][1]["image_url"]["url"] == "data:image/png;base64,QUJD"
+
+
+def test_claude_refusing_a_setting_is_explained(monkeypatch):
+    import httpx
+    import pytest
+    from greplens import providers
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(400, text="max_tokens: not supported"))
+    with pytest.raises(providers.OnlineError, match="Claude could not complete the request"):
+        providers.send("anthropic", "k", "claude-haiku-5-5", [{"role": "user", "content": "Hi"}], max_tokens=9, temperature=0)
