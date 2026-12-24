@@ -84,7 +84,8 @@ def _terms(text: str) -> set[str]:
     return {w for w in re.findall(r"[\w؀-ۿ]{4,}", text.lower())}
 
 
-def for_prompt(workspace_id: str | None, task_text: str = "", skill_ids: list[str] | None = None) -> str:
+def for_prompt(workspace_id: str | None, task_text: str = "", skill_ids: list[str] | None = None,
+               role: str = "fast") -> str:
     """Instruction text to add to a prompt, sized for the AI this workspace uses: the workspace's instruction
     files plus the instructions of the skills in use (the workspace's skills unless others are given)."""
     if not workspace_id:
@@ -96,7 +97,7 @@ def for_prompt(workspace_id: str | None, task_text: str = "", skill_ids: list[st
     files += [{"name": f"Skill: {name}", "text": text, "enabled": 1} for name, text in profiles.prompt_text(ids)]
     if not files:
         return ""
-    local = ws.get("local_only") or online.target("fast") is None
+    local = ws.get("local_only") or online.target(role) is None
     budget = LOCAL_BUDGET if local else CLOUD_BUDGET
     total = sum(len(f["text"]) for f in files)
     if total <= budget:

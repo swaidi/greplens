@@ -153,7 +153,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
           <button className="btn big primary" data-tour="new-ws" onClick={() => { setName(""); setSkills(["general"]); setLocalOnly(false); setCreating(true); }}>+ {t("newWorkspace")}</button>
         </div>
         <div className="row wrap" style={{ justifyContent: "space-between", gap: 10 }}>
-          <HomeAiSwitch />
+          <HomeAiSwitch onSettings={() => go({ name: "settings" })} />
           {items.length > 0 && (!selecting
             ? <button className="btn" data-tip="select" onClick={() => { setSelecting(true); setSelected([]); }}>{t("selectWorkspaces")}</button>
             : <span className="row wrap">

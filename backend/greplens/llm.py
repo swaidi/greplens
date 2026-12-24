@@ -25,6 +25,7 @@ def chat(role: str, messages: list[dict], *, max_tokens: int = 900, temperature:
     if t:  # the user's online service (never for workspaces kept on this computer)
         text = online.chat(t, role, messages, max_tokens=max_tokens, temperature=temperature, json_mode=json_mode)
         return THINK_RE.sub("", text).strip()
+    role = "review" if role == "write" else role
     base, model = engine.endpoint(role)
     messages = [dict(m) for m in messages]
     if messages and messages[-1]["role"] == "user":

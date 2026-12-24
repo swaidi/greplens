@@ -4,11 +4,18 @@ import { IconCheck } from "../icons";
 import { Key, useI18n } from "../i18n";
 
 import { ActionButton } from "./ActionButton";
-/** A provider the user connected with a key. One of them is active: the one that questions and reviews go to. */
-export type Connection = { id: string; name: string; address: string; tested: boolean; active: boolean; key_hint: string; key_locked: boolean;
+/** The two uses of AI that have their own model: Questions and Reviews. */
+export type Job = "fast" | "review";
+const JOBS: Job[] = ["fast", "review"];
+const JOB_NAME = { fast: "jobQuestions", review: "jobReviews" } as const;
+/** A provider the user connected with a key, and the jobs chosen for it. */
+export type Connection = { id: string; name: string; address: string; tested: boolean; jobs: Job[]; key_hint: string; key_locked: boolean;
   models: { fast?: string; review?: string }; available_models: string[] };
 export type OnlineStatus = {
-  source: "local" | "online"; provider: string | null; provider_name: string | null; connections: Connection[];
+  source: "local" | "online"; connections: Connection[];
+  jobs: Record<Job, { provider: string; name: string | null; model: string | null }>;  // what each job uses now ("local" = this computer)
+  providers_chosen: string[];  // used again when the user switches back to Online
+  local_models: Record<Job, string | null>;
   key_storage: "windows" | "keyring" | "file";
   usage: { input: number; output: number; cost: number; requests: number; unpriced?: number };
   last_error: { message: string; can_use_local: boolean } | null;
@@ -17,6 +24,12 @@ export type OnlineStatus = {
 
 /** Where the key is kept decides what the privacy note may promise. */
 const STORAGE_TEXT = { windows: "onlinePrivacy", keyring: "onlinePrivacyKeyring", file: "onlinePrivacyFile" } as const;
+
+/** The online services in use now, such as "Claude" or "Claude + Groq". */
+export const servicesInUse = (s: OnlineStatus) => [...new Set(JOBS.map((j) => s.jobs[j].name).filter(Boolean))].join(" + ");
+type T = ReturnType<typeof useI18n>["t"];
+/** Where each job goes, such as "Questions: this computer · Reviews: Claude". */
+export const whereJobsGo = (s: OnlineStatus, t: T) => JOBS.map((j) => `${t(JOB_NAME[j])}: ${s.jobs[j].name ?? t("sourceLocal")}`).join(" · ");
 
 let statusCall: Promise<OnlineStatus> | null = null;
 export const onlineStatus = (fresh = false) => {
@@ -34,7 +47,7 @@ export function AiSourcePicker({ status, onChange, recommendOnline, showConnecte
   const online = status?.source === "online";
   const choose = async (source: "local" | "online") => {
     setError("");
-    if (source === "online" && !status?.provider) { setWantOnline(true); return; }
+    if (source === "online" && !status?.providers_chosen.length) { setWantOnline(true); return; }
     try { onChange(await api.post<OnlineStatus>("/api/ai/source", { source })); statusCall = null; setWantOnline(false); }
     catch (e) { setError(String(e).replace(/^Error: /, "")); }
   };
@@ -52,16 +65,16 @@ export function AiSourcePicker({ status, onChange, recommendOnline, showConnecte
         </ActionButton>
       </div>
       {error && <div className="error-box small">{error}</div>}
-      {showConnected && online && status?.provider && !wantOnline && (
+      {showConnected && online && servicesInUse(status!) && !wantOnline && (
         <div className="card row" style={{ background: "var(--ok-bg)", borderColor: "var(--ok-line)" }}>
           <span style={{ color: "var(--ok-text)" }}><IconCheck size={20} /></span>
-          <strong style={{ color: "var(--ok-text)" }}>{t("connectedReady", { s: status.provider_name ?? "" })}</strong>
+          <strong style={{ color: "var(--ok-text)" }}>{t("connectedReady", { s: servicesInUse(status!) })}</strong>
         </div>
       )}
-      {(wantOnline || (online && !status?.provider)) && status && (
+      {(wantOnline || (online && !status?.providers_chosen.length)) && status && (
         <ChooseConnected status={status} onChange={(s) => { statusCall = null; setWantOnline(false); onChange(s); }} />
       )}
-      {(wantOnline || (online && !status?.provider)) && status && !status.connections.length && (
+      {(wantOnline || (online && !status?.providers_chosen.length)) && status && !status.connections.length && (
         <OnlineConnect status={status} onConnected={(s) => { statusCall = null; setWantOnline(false); onChange(s); }} />
       )}
     </div>
@@ -97,8 +110,8 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
   const p = provider ? status.providers[provider] : null;
 
   const connectedText = (s: OnlineStatus, id: string | null) => {
-    const added = s.connections.find((c) => c.id === id) ?? s.connections.find((c) => c.active);
-    return t(added?.active ? "connectedReady" : "connectedNotUsed", { s: added?.name ?? "" });
+    const added = s.connections.find((c) => c.id === id) ?? s.connections[0];
+    return t(added && s.source === "online" && added.jobs.length ? "connectedReady" : "connectedNotUsed", { s: added?.name ?? "" });
   };
   const connect = async (value = key) => {
     if (!value.trim() || busy) return;
@@ -238,6 +251,7 @@ export function OnlineSettings() {
       <AiSourcePicker status={status} onChange={update} showConnected={false} />
       {status.connections.length > 0 && (
         <>
+          <JobChoices status={status} onChange={update} />
           <h3 style={{ fontSize: 15, margin: 0 }}>{t("connectedServices")}</h3>
           {status.connections.map((c) => (
             <ConnectionCard key={c.id} c={c} online={status.source === "online"} onChange={update} onChangeKey={() => setConnecting(connecting === c.id ? null : c.id)}>
@@ -260,7 +274,44 @@ export function OnlineSettings() {
   );
 }
 
-/** One connected service: use it, change its key, disconnect it, and choose its models (advanced). */
+/** Who does each job: this computer or a connected service, and which of its models. */
+function JobChoices({ status, onChange }: { status: OnlineStatus; onChange: (s: OnlineStatus) => void }) {
+  const { t } = useI18n();
+  const [error, setError] = useState("");
+  const choose = async (job: Job, provider: string, model?: string) => {
+    setError("");
+    try { onChange(await api.post<OnlineStatus>("/api/ai/online/job", { job, provider, model })); }
+    catch (e) { setError(String(e).replace(/^Error: /, "")); }
+  };
+  return (
+    <div className="card col job-choices" style={{ gap: 14 }}>
+      <h3 style={{ fontSize: 15, margin: 0 }}>{t("whoDoesWhat")}</h3>
+      {JOBS.map((job) => {
+        const now = status.jobs[job];
+        const connection = status.connections.find((c) => c.id === now.provider);
+        return (
+          <div key={job} className="job-row">
+            <span className="col" style={{ gap: 0 }}><strong>{t(JOB_NAME[job])}</strong>
+              <span className="muted small">{t(job === "fast" ? "jobQuestionsHint" : "jobReviewsHint")}</span></span>
+            <select className="input" aria-label={`${t(JOB_NAME[job])}: ${t("aiService")}`} value={now.provider} onChange={(e) => choose(job, e.target.value)}>
+              <option value="local">{t("sourceLocal")}</option>
+              {status.connections.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            {connection
+              ? <select className="input" dir="ltr" aria-label={`${t(JOB_NAME[job])}: ${t("modelWord")}`} value={now.model ?? ""} onChange={(e) => choose(job, connection.id, e.target.value)}>
+                  {connection.available_models.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              : <span className="muted small">{status.local_models[job] ? <span dir="ltr">{status.local_models[job]}</span> : t("noLocalModel")}</span>}
+          </div>
+        );
+      })}
+      {error && <div className="error-box small">{error}</div>}
+      <span className="muted small">{t("whoDoesWhatNote")}</span>
+    </div>
+  );
+}
+
+/** One connected service: the jobs it does, use it for both, change its key, disconnect it. */
 function ConnectionCard({ c, online, onChange, onChangeKey, children }: { c: Connection; online: boolean;
   onChange: (s: OnlineStatus) => void; onChangeKey: () => void; children?: ReactNode }) {
   const { t } = useI18n();
@@ -269,37 +320,23 @@ function ConnectionCard({ c, online, onChange, onChangeKey, children }: { c: Con
     setError("");
     try { onChange(await call); } catch (e) { setError(String(e).replace(/^Error: /, "")); }
   };
-  const inUse = c.active && online;
+  const inUse = online && c.jobs.length > 0;
   return (
     <div className="card col connection" style={{ gap: 10, borderColor: inUse ? "var(--accent)" : undefined }}>
       <div className="row wrap" style={{ justifyContent: "space-between" }}>
         <span className="row"><ProviderMark id={c.id} /><span className="col" style={{ gap: 0 }}>
           <span className="row" style={{ gap: 6 }}><strong>{c.id === "custom" ? t("customAddress") : c.name}</strong>
-            {inUse && <span className="pill ok">{t("inUse")}</span>}
+            {inUse && c.jobs.map((j) => <span key={j} className="pill ok">{t(JOB_NAME[j])}</span>)}
             {!c.tested && <span className="pill">{t("notTested")}</span>}</span>
           {c.key_locked ? <span className="muted small">{t("keyLocked")}</span> : <span className="muted small" dir="ltr">{c.address || c.key_hint}</span>}</span></span>
         <span className="row">
-          {!inUse && <ActionButton className="btn primary" onClick={() => send(api.post<OnlineStatus>("/api/ai/online/use", { provider: c.id }))}>{t("useThis")}</ActionButton>}
+          {!(online && c.jobs.length === JOBS.length) && <ActionButton className={`btn ${inUse ? "" : "primary"}`} onClick={() => send(api.post<OnlineStatus>("/api/ai/online/use", { provider: c.id }))}>{t("useForBoth")}</ActionButton>}
           <button className="btn" onClick={onChangeKey}>{t(c.id === "custom" ? "changeAddress" : "changeKey")}</button>
           <ActionButton className="btn" onClick={() => send(api.post<OnlineStatus>("/api/ai/online/disconnect", { provider: c.id }))}>{t("disconnect")}</ActionButton>
         </span>
       </div>
       {error && <div className="error-box small">{error}</div>}
       {children}
-      <details>
-        <summary className="small">{t("advanced")}</summary>
-        <div className="col" style={{ gap: 8, marginTop: 8 }}>
-          {(["fast", "review"] as const).map((role) => (
-            <label key={role} className="row small" style={{ justifyContent: "space-between" }}>
-              <span>{t(role === "fast" ? "modelForQuestions" : "modelForReview")}</span>
-              <select className="input" style={{ width: "auto", minHeight: 34 }} dir="ltr" value={c.models[role] ?? ""}
-                onChange={(e) => send(api.patch<OnlineStatus>("/api/ai/online/models", { provider: c.id, [role]: e.target.value }))}>
-                {c.available_models.map((m) => <option key={m} value={m}>{m}</option>)}
-              </select>
-            </label>
-          ))}
-        </div>
-      </details>
     </div>
   );
 }
@@ -328,6 +365,16 @@ export function OnlineProblem() {
   );
 }
 
+/** A globe for a job that goes online, a computer for one that stays here: not told by color alone. */
+function PlaceMark({ online }: { online: boolean }) {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      {online ? <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18" /></>
+        : <><rect x="4" y="4" width="16" height="12" rx="2" /><path d="M9 20h6M12 16v4" /></>}
+    </svg>
+  );
+}
+
 function ProviderMark({ id }: { id: string }) {
   const color = { anthropic: "#C96442", openai: "#10A37F", gemini: "#4285F4", openrouter: "#6467F2",
     deepseek: "#4D6BFE", groq: "#D9480F", xai: "#1F2328", mistral: "#E8590C", custom: "#5C6B73" }[id] ?? "#888";
@@ -346,7 +393,7 @@ function StepPicture({ kind }: { kind: string }) {
 
 /** Home page switch: AI on this computer, or the connected online service. Choosing Online without a
  * connected service opens the short connect step. */
-export function HomeAiSwitch() {
+export function HomeAiSwitch({ onSettings }: { onSettings: () => void }) {
   const { t } = useI18n();
   const [status, setStatus] = useState<OnlineStatus | null>(null);
   const [connecting, setConnecting] = useState(false);
@@ -356,7 +403,7 @@ export function HomeAiSwitch() {
   const online = status.source === "online";
   const choose = async (source: "local" | "online") => {
     setError("");
-    if (source === "online" && !status.provider) { setConnecting(true); return; }
+    if (source === "online" && !status.providers_chosen.length) { setConnecting(true); return; }
     try { setStatus(await api.post<OnlineStatus>("/api/ai/source", { source })); statusCall = null; }
     catch (e) { setError(String(e).replace(/^Error: /, "")); }
   };
@@ -366,8 +413,15 @@ export function HomeAiSwitch() {
       <div className="seg">
         <ActionButton className={!online ? "on" : ""} aria-pressed={!online} onClick={() => choose("local")}>{t("sourceLocal")}</ActionButton>
         <ActionButton className={online ? "on" : ""} aria-pressed={online} onClick={() => choose("online")}>
-          {t("sourceOnline")}{status.provider_name ? ` · ${status.provider_name}` : ""}</ActionButton>
+          {t("sourceOnline")}</ActionButton>
       </div>
+      {JOBS.map((j) => {
+        const { name } = status.jobs[j];
+        return (
+          <button key={j} className={`job-status ${name ? "online" : ""}`} onClick={onSettings} title={t(name ? "jobGoesOnline" : "jobStaysHere", { s: name ?? "" })}>
+            <PlaceMark online={!!name} /><span>{t(JOB_NAME[j])}: <strong>{name ?? t("sourceLocal")}</strong></span></button>
+        );
+      })}
       {error && <span className="small" style={{ color: "var(--danger-text)" }}>{error}</span>}
       {connecting && (
         <div className="modal-back" onClick={() => setConnecting(false)}>

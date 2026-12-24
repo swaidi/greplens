@@ -190,7 +190,7 @@ def _final(job: Job, kind: str, condensed: list[dict], lang: str, instructions_t
     numbered = "\n".join(f"[{c['id']}] {c['text']}" for c in condensed)
     system = _system(job, f"{instructions_text}\nUse only the NOTES. Cite note numbers in \"sources\". {lang}\n"
                           f"Return only JSON in this form:\n{schema}", instructions_text)
-    raw = llm.chat("review", [{"role": "system", "content": system}, {"role": "user", "content": f"NOTES:\n{numbered}"}],
+    raw = llm.chat("write", [{"role": "system", "content": system}, {"role": "user", "content": f"NOTES:\n{numbered}"}],
                    json_mode=True, max_tokens=max_tokens, fake=lambda: _fake_final(kind, condensed))
     data = llm.parse_json(raw, None)
     return data if isinstance(data, dict) else {}

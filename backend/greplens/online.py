@@ -1,4 +1,4 @@
-"""Online AI with the user's own key: what may go online, the connected provider, and this month's use.
+"""Online AI with the user's own key: what may go online, the provider for each job, and this month's use.
 How each provider works is in providers.py.
 
 Only answering, reviewing, translating and the document tools go online; document search (embeddings)
@@ -34,21 +34,23 @@ def set_workspace(workspace_id: str | None) -> None:
     _workspace.set(workspace_id)
 
 
+JOBS = ("fast", "review")  # Questions and Reviews (GLOSSARY.md: Job)
+
+
 def config() -> dict:
-    """{"active": the provider in use or None, "connections": {provider: {"models", "available"}}}.
+    """{"jobs": {job: provider or "local"}, "connections": {provider: {"models", "available"}}}.
     A custom address also has "base", and "no_key" when it needs none.
 
-    Before 0.4.0 there was one provider, stored as "provider", "models" and "available". Those settings are read as one
-    connection. They are still written when an older version knows the provider in use, so that it keeps working.
+    Before 0.4.0 one provider did both jobs, stored as "provider", "models" and "available". Those settings are read as
+    one connection. They are still written when they say the same as "jobs", so that an older version keeps working.
     """
     saved = load_settings().get("online") or {}
     connections = {k: v for k, v in (saved.get("connections") or {}).items() if k in providers.PROVIDERS}
-    active = saved.get("provider") or saved.get("active")
-    if active not in providers.PROVIDERS or (active not in connections and not saved.get("provider")):
-        active = None
-    if saved.get("provider") and active:
-        connections[active] = {**connections.get(active, {}), "models": saved.get("models") or {}, "available": saved.get("available") or []}
-    return {"active": active, "connections": connections}
+    jobs = saved.get("jobs") or {}
+    if (only := saved.get("provider")) in providers.PROVIDERS:
+        connections[only] = {**connections.get(only, {}), "models": saved.get("models") or {}, "available": saved.get("available") or []}
+        jobs = {job: only for job in JOBS}
+    return {"jobs": {job: jobs.get(job) if jobs.get(job) in connections else "local" for job in JOBS}, "connections": connections}
 
 
 _BEFORE_040 = {"anthropic", "openai", "gemini", "openrouter"}
@@ -60,9 +62,11 @@ def custom_host() -> str:
     return urlsplit((saved.get("custom") or {}).get("base") or "").hostname or ""
 
 
-def _save(active: str | None, connections: dict, **more) -> None:
-    older = {"provider": active, **connections[active]} if active in _BEFORE_040 else {}
-    save_settings({"online": {**older, "active": active, "connections": connections}, **more})
+def _save(jobs: dict, connections: dict, **more) -> None:
+    # An older version sends both jobs to its one provider. When the user chose otherwise it must find none, and stay local.
+    only = jobs["fast"] if jobs["fast"] == jobs["review"] and jobs["fast"] in _BEFORE_040 else None
+    older = {"provider": only, **connections[only]} if only else {}
+    save_settings({"online": {**older, "jobs": jobs, "connections": connections}, **more})
 
 
 LOCKED = ("Your key is in the system keyring, which is locked. Unlock it when your computer asks, then try again. "
@@ -97,12 +101,17 @@ def status() -> dict:
         if key or locked or conn.get("no_key"):
             p = providers.PROVIDERS[pid]
             connected.append({"id": pid, "name": providers.label(pid, conn.get("base", "")), "address": conn.get("base", ""), "tested": p.tested, "key_hint": _hint(key), "key_locked": locked,
-                              "models": conn["models"], "available_models": conn["available"], "active": pid == cfg["active"]})
-    active = next((c for c in connected if c["active"]), None)
+                              "models": conn["models"], "available_models": conn["available"], "jobs": [job for job in JOBS if cfg["jobs"][job] == pid]})
+    settings = load_settings()
+    source = settings.get("ai_source", "local")
+    names = {c["id"]: c["name"] for c in connected}
+    chosen = list(dict.fromkeys(p for p in cfg["jobs"].values() if p in names))
     return {
-        "source": load_settings().get("ai_source", "local"),
-        "provider": active["id"] if active else None,
-        "provider_name": active["name"] if active else None,
+        "source": source,
+        # what each job uses now; with source "local" that is this computer, and "providers_chosen" waits to be used again
+        "jobs": {job: _job(cfg, job, names, source) for job in JOBS},
+        "providers_chosen": chosen,
+        "local_models": {job: _local_model(settings, job) for job in JOBS},
         "connections": connected,
         "key_storage": keystore.storage(),  # windows | keyring | file (not encrypted)
         "usage": usage(),
@@ -111,12 +120,30 @@ def status() -> dict:
     }
 
 
+def _job(cfg: dict, job: str, names: dict, source: str) -> dict:
+    provider = cfg["jobs"][job]
+    if source != "online" or provider not in names:
+        return {"provider": "local", "name": None, "model": None}
+    models = cfg["connections"][provider]["models"]
+    return {"provider": provider, "name": names[provider], "model": models.get(job) or models.get("fast")}
+
+
+def _local_model(settings: dict, job: str) -> str | None:
+    models = settings.get("models") or {}
+    found = models.get(job) or models.get("fast")
+    return os.path.splitext(os.path.basename(found["path"]))[0] if found else None
+
+
 def _hint(key: str | None) -> str:
     return f"{key[:7]}…{key[-4:]}" if key and len(key) > 14 else ""
 
 
 def target(role: str) -> dict | None:
-    """The online service to use for this role, or None to use this computer."""
+    """The online service to use for this role, or None to use this computer.
+
+    "write" is the last step of Create output. It goes where Questions go, because one output must not be spread over two
+    services, and it uses that service's stronger model.
+    """
     if role == "embed":
         return None
     ws = _workspace.get()
@@ -133,15 +160,15 @@ def target(role: str) -> dict | None:
         if not row or row.get("local_only"):
             return None
     cfg = config()
-    provider = cfg["active"]
-    if not provider:
+    provider = cfg["jobs"]["fast" if role == "write" else role]
+    if provider == "local":
         return None
     conn = cfg["connections"][provider]
     key = "" if conn.get("no_key") else _key(provider)
     if not key and not conn.get("no_key"):
         return None
     models = conn["models"]
-    model = models.get(role) or models.get("fast")
+    model = models.get("review" if role == "write" else role) or models.get("fast")
     return {"provider": provider, "key": key, "model": model, "base": conn.get("base", "")} if model else None
 
 
@@ -169,8 +196,8 @@ def check_address(text: str) -> dict:
 def connect(key: str, provider: str | None = None, *, base: str = "", confirmed: str = "", model: str = "") -> dict:
     """Check a key, choose good models for each job, and save the key securely.
 
-    The first provider is used at once. A further one waits until the user chooses it: connecting it must not change
-    where documents go.
+    The first provider gets both jobs at once. A further one waits until the user chooses it: connecting it must not
+    change where documents go.
     """
     key = re.sub(r"\s+", "", key or "")
     found = providers.candidates(key)
@@ -231,28 +258,49 @@ def connect(key: str, provider: str | None = None, *, base: str = "", confirmed:
         _log(f"connect: failed: {exc!r}")
         raise OnlineError(f"GrepLens could not finish connecting: {exc}") from exc
     cfg = config()
-    first = status()["provider"] is None  # none in use, or its key is gone
+    first = not status()["connections"] and provider not in cfg["jobs"].values()
     cfg["connections"][provider] = {"models": models, "available": available[:200],
                                     **({"base": base} if own else {}), **({"no_key": True} if own and not key else {})}
-    _save(provider if first else cfg["active"], cfg["connections"], **({"ai_source": "online"} if first else {}))
+    if first:
+        _save({job: provider for job in JOBS}, cfg["connections"], ai_source="online")
+    else:
+        _save(cfg["jobs"], cfg["connections"])
     last_error.clear()
     return status()
 
 
 def use(provider: str) -> dict:
-    """Send questions and reviews to this connected provider."""
+    """Send both jobs to this connected provider."""
     cfg = config()
     if provider not in cfg["connections"]:
         raise OnlineError("Connect this service first.")
-    _save(provider, cfg["connections"], ai_source="online")
+    _save({job: provider for job in JOBS}, cfg["connections"], ai_source="online")
+    last_error.clear()
+    return status()
+
+
+def set_job(job: str, provider: str, model: str | None = None) -> dict:
+    """Choose who does one job: "local" or a connected provider, and which of its models. The other job stays where it is."""
+    cfg = config()
+    if job not in JOBS or (provider != "local" and provider not in cfg["connections"]):
+        raise OnlineError("Connect this service first.")
+    # while everything runs on this computer, the other job does too: an earlier choice for it must not come back unseen
+    jobs = cfg["jobs"] if load_settings().get("ai_source") == "online" else {j: "local" for j in JOBS}
+    jobs = {**jobs, job: provider}
+    if provider != "local" and model:
+        conn = cfg["connections"][provider]
+        if model not in conn["available"]:
+            raise OnlineError("This service does not offer that model.")
+        conn["models"] = {**conn["models"], job: model}
+    _save(jobs, cfg["connections"], ai_source="online" if any(p != "local" for p in jobs.values()) else "local")
     last_error.clear()
     return status()
 
 
 def disconnect(provider: str | None = None) -> dict:
-    """Remove a provider and its key. When it was in use, the AI on this computer is used next, not another provider."""
+    """Remove a provider and its key. Its jobs move to the AI on this computer, not to another provider."""
     cfg = config()
-    provider = provider or cfg["active"]
+    provider = provider or next((p for p in cfg["jobs"].values() if p != "local"), "")
     if provider in cfg["connections"]:
         try:
             keystore.delete(provider)
@@ -260,19 +308,8 @@ def disconnect(provider: str | None = None) -> dict:
             raise OnlineError("The key was not removed, because the system keyring is locked. "
                               "Try again, and unlock the keyring when your computer asks.") from None
         del cfg["connections"][provider]
-        if provider == cfg["active"]:
-            _save(None, cfg["connections"], ai_source="local")
-        else:
-            _save(cfg["active"], cfg["connections"])
-    return status()
-
-
-def set_models(provider: str, models: dict) -> dict:
-    cfg = config()
-    if provider in cfg["connections"]:
-        conn = cfg["connections"][provider]
-        conn["models"] = {**conn["models"], **{k: v for k, v in models.items() if k in ("fast", "review") and v}}
-        _save(cfg["active"], cfg["connections"])
+        jobs = {job: "local" if p == provider else p for job, p in cfg["jobs"].items()}
+        _save(jobs, cfg["connections"], **({} if any(p != "local" for p in jobs.values()) else {"ai_source": "local"}))
     return status()
 
 

@@ -485,6 +485,11 @@ def test_sticky_note_and_pen_setting(client, pdf_doc):
     assert client.patch("/api/settings", json={"pen_mode": "highlight"}).json()["pen_mode"] == "highlight"
 
 
+def _uses(status) -> list[str]:
+    """What Questions and Reviews use now."""
+    return [status["jobs"][job]["provider"] for job in ("fast", "review")]
+
+
 def test_online_ai_connect_route_and_keep_local(client, workspace, pdf_doc, monkeypatch):
     from greplens import providers
     store = {}
@@ -498,7 +503,7 @@ def test_online_ai_connect_route_and_keep_local(client, workspace, pdf_doc, monk
     wrong = client.post("/api/ai/online/connect", json={"key": "sk-ant-api03-abc", "provider": "gemini"})
     assert wrong.status_code == 422 and "This key is for Claude" in wrong.json()["detail"]
     st = client.post("/api/ai/online/connect", json={"key": " sk-ant-api03-abcdefghijk "}).json()
-    assert st["provider"] == "anthropic" and st["source"] == "online" and st["connections"][0]["key_hint"].startswith("sk-ant-")
+    assert _uses(st) == ["anthropic"] * 2 and st["source"] == "online" and st["connections"][0]["key_hint"].startswith("sk-ant-")
     assert "abcdefghijk" not in str(client.get("/api/settings").json())  # the key is never in the settings file
     # questions go online, and usage is counted
     client.post(f"/api/documents/{pdf_doc['id']}/ask", json={"question": "What is the contract value?"})
@@ -510,7 +515,7 @@ def test_online_ai_connect_route_and_keep_local(client, workspace, pdf_doc, monk
     assert client.get("/api/ai/online").json()["usage"]["requests"] == before
     assert client.post("/api/ai/source", json={"source": "local"}).json()["source"] == "local"
     assert client.post("/api/open-url", json={"url": "https://example.com"}).status_code == 400
-    assert client.post("/api/ai/online/disconnect").json()["provider"] is None
+    assert client.post("/api/ai/online/disconnect").json()["connections"] == []
     assert client.post("/api/ai/source", json={"source": "online"}).status_code == 409
 
 
@@ -1227,27 +1232,77 @@ def test_several_providers(client, online_keys):
 
     def post(path, **body):
         return client.post(f"/api/ai/online/{path}", json=body)
-    assert post("connect", key="gsk_abcdefghijklmnop").json()["provider"] == "groq"  # the first is used at once
+    assert post("connect", key="gsk_abcdefghijklmnop").json()["source"] == "online"  # the first is used at once
     # a key that several services could have made needs a choice; the wrong choice is explained
     assert "ChatGPT and DeepSeek" in post("connect", key="sk-abcdefghijklmnop").json()["detail"]
     assert "This key is for Claude" in post("connect", key="sk-ant-abcdefghijklmnop", provider="deepseek").json()["detail"]
     # connecting another one does not change where documents go
     st = post("connect", key="sk-abcdefghijklmnop", provider="deepseek").json()
-    assert st["provider"] == "groq" and [c["id"] for c in st["connections"]] == ["groq", "deepseek"]
+    assert _uses(st) == ["groq"] * 2 and [c["id"] for c in st["connections"]] == ["groq", "deepseek"]
     assert online.target("fast")["provider"] == "groq"
     st = post("connect", key="AnyShapeOfKey12345678", provider="mistral").json()
     assert len(st["connections"]) == 3 and not any(c["tested"] for c in st["connections"])
-    # choosing one, and its own models
-    assert post("use", provider="deepseek").json()["provider"] == "deepseek"
-    client.patch("/api/ai/online/models", json={"provider": "mistral", "fast": "other"})
+    # choosing one for both jobs
+    assert _uses(post("use", provider="deepseek").json()) == ["deepseek"] * 2
     assert online.target("fast") == {"provider": "deepseek", "key": "sk-abcdefghijklmnop", "model": "fake-fast", "base": ""}
-    assert next(c for c in online.status()["connections"] if c["id"] == "mistral")["models"]["fast"] == "other"
     assert post("use", provider="openai").status_code == 503
     # removing one that is not in use changes nothing else; removing the one in use goes back to this computer
-    assert post("disconnect", provider="mistral").json()["provider"] == "deepseek" and "mistral" not in online_keys
+    assert _uses(post("disconnect", provider="mistral").json()) == ["deepseek"] * 2 and "mistral" not in online_keys
     st = post("disconnect", provider="deepseek").json()
-    assert st["provider"] is None and st["source"] == "local" and [c["id"] for c in st["connections"]] == ["groq"]
+    assert _uses(st) == ["local"] * 2 and st["source"] == "local" and [c["id"] for c in st["connections"]] == ["groq"]
     assert online.target("fast") is None
+
+
+def test_one_provider_for_each_job(client, workspace, online_keys):
+    from greplens import online
+    from greplens.config import load_settings, save_settings
+
+    def job(name, provider, **more):
+        return client.post("/api/ai/online/job", json={"job": name, "provider": provider, **more})
+
+    def goes_to():
+        return [t and t["provider"] for t in map(online.target, ("fast", "write", "review"))]
+    online.connect("sk-ant-abcdefghijklmnop")
+    online.connect("gsk_abcdefghijklmnop")
+    # one job on this computer and the other online; Create output stays whole, where Questions go
+    st = job("fast", "local").json()
+    assert st["source"] == "online" and _uses(st) == ["local", "anthropic"] and goes_to() == [None, None, "anthropic"]
+    # an older version would send both jobs to one provider, so it finds none and stays on this computer
+    assert "provider" not in load_settings()["online"]
+    st = job("fast", "groq", model="fake-review").json()
+    assert goes_to() == ["groq", "groq", "anthropic"] and online.target("fast")["model"] == "fake-review"
+    assert st["jobs"]["fast"] == {"provider": "groq", "name": "Groq", "model": "fake-review"}
+    assert job("fast", "groq", model="made-up").status_code == 503 and job("fast", "openai").status_code == 503
+    assert job("embed", "groq").status_code == 503
+    # a workspace kept on this computer uses neither
+    client.patch(f"/api/workspaces/{workspace['id']}", json={"local_only": 1})
+    online.set_workspace(workspace["id"])
+    assert goes_to() == [None] * 3
+    online.set_workspace(None)
+    client.patch(f"/api/workspaces/{workspace['id']}", json={"local_only": 0})
+    # switching everything to this computer and back keeps the choice
+    client.post("/api/ai/source", json={"source": "local"})
+    assert goes_to() == [None] * 3 and _uses(online.status()) == ["local"] * 2
+    client.post("/api/ai/source", json={"source": "online"})
+    assert goes_to() == ["groq", "groq", "anthropic"]
+    # but choosing one job while everything is on this computer does not send the other one online
+    client.post("/api/ai/source", json={"source": "local"})
+    assert _uses(job("fast", "groq").json()) == ["groq", "local"] and goes_to() == ["groq", "groq", None]
+    # removing a service moves only its own jobs to this computer
+    job("review", "anthropic")
+    assert _uses(online.disconnect("groq")) == ["local", "anthropic"]
+    # connecting the service of one job again does not give it the other one; nor does connecting another service
+    online.connect("sk-ant-abcdefghijklmnop")
+    online.connect("gsk_abcdefghijklmnop")
+    assert goes_to() == [None, None, "anthropic"]
+    online_keys.clear()  # the keys are gone, for example from the system keyring
+    online.connect("sk-ant-abcdefghijklmnop")
+    assert goes_to() == [None, None, "anthropic"]
+    st = job("review", "local").json()
+    assert st["source"] == "local" and st["providers_chosen"] == []
+    # settings that name a service which is not connected mean this computer, never another service
+    save_settings({"online": {"jobs": {"fast": "gemini", "review": "nonsense"}, "connections": {}}, "ai_source": "online"})
+    assert goes_to() == [None] * 3
 
 
 def test_settings_from_before_several_providers(online_keys):
@@ -1257,14 +1312,14 @@ def test_settings_from_before_several_providers(online_keys):
     old = {"provider": "anthropic", "models": {"fast": "claude-haiku-5-5", "review": "claude-sonnet-5-5"}, "available": ["claude-haiku-5-5"]}
     save_settings({"online": old, "ai_source": "online"})
     st = online.status()
-    assert st["provider"] == "anthropic" and st["connections"][0]["models"] == old["models"]
+    assert _uses(st) == ["anthropic"] * 2 and st["connections"][0]["models"] == old["models"]
     assert online.target("review")["model"] == "claude-sonnet-5-5"
     online.connect("AIzaabcdefghijklmnop")
     saved = load_settings()["online"]  # an older version still finds its three settings
     assert {k: saved[k] for k in old} == old and set(saved["connections"]) == {"anthropic", "gemini"}
     online.connect("gsk_abcdefghijklmnop")
     online.use("groq")  # a provider that an older version does not know is not offered to it
-    assert "provider" not in load_settings()["online"] and online.status()["provider"] == "groq"
+    assert "provider" not in load_settings()["online"] and _uses(online.status()) == ["groq"] * 2
 
 
 def test_new_providers_requests(monkeypatch):
@@ -1360,7 +1415,7 @@ def test_custom_address(client, workspace, online_keys, monkeypatch):
     assert client.post("/api/ai/online/check-address", json={"address": "http://93.184.216.34"}).status_code == 422 and not sent
     # without a key
     st = connect(address="http://192.168.1.9:8080", confirmed=seen["address"]).json()
-    assert st["provider"] == "custom" and st["provider_name"] == "Custom address (192.168.1.9:8080)" and online_keys == {}
+    assert _uses(st) == ["custom"] * 2 and st["jobs"]["fast"]["name"] == "Custom address (192.168.1.9:8080)" and online_keys == {}
     assert all("Authorization" not in headers for _, headers, _ in sent)
     t = online.target("fast")
     assert t["model"] == "qwen3-8b"

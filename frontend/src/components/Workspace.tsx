@@ -14,7 +14,7 @@ import { MarginRail } from "./Margin";
 import { history, notesApi } from "../undo";
 import { useTapGestures } from "../gestures";
 import { NeedsSearchModel } from "./ModelPrompt";
-import { onlineStatus, OnlineProblem, OnlineStatus } from "./OnlineAI";
+import { onlineStatus, OnlineProblem, OnlineStatus, servicesInUse, whereJobsGo } from "./OnlineAI";
 import AssistantPanel from "./AssistantPanel";
 import InstructionsDialog from "./InstructionsDialog";
 import { MindMapView, MindNode, Question, QuizView } from "./Tools";
@@ -621,13 +621,13 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
       <header className="topbar">
         <button className="brand" onClick={() => go({ name: "home" })} aria-label={t("home")}><Logo />GrepLens</button>
         <strong title={t("workspace")} style={{ maxWidth: 220, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ws?.name}</strong>
-        {online?.source === "online" && ws && (
+        {online && servicesInUse(online) && ws && (
           <ActionButton data-tour="lock" className={`btn ${ws.local_only ? "soft" : ""} lock-btn`} aria-pressed={!!ws.local_only}
-            title={ws.local_only ? t("keptLocalHint") : t("goesOnlineHint", { s: online.provider_name ?? "" })}
+            title={ws.local_only ? t("keptLocalHint") : t("goesOnlineHint", { s: whereJobsGo(online, t) })}
             onClick={async () => setWs({ ...ws, ...(await api.patch<Workspace>(`/api/workspaces/${ws.id}`, { local_only: ws.local_only ? 0 : 1 })) })}>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
               <rect x="5" y="11" width="14" height="10" rx="2" />{ws.local_only ? <path d="M8 11V7a4 4 0 0 1 8 0v4" /> : <path d="M8 11V7a4 4 0 0 1 7.5-2" />}</svg>
-            {ws.local_only ? t("keptLocal") : t("usesOnline", { s: online.provider_name ?? "" })}</ActionButton>
+            {ws.local_only ? t("keptLocal") : t("usesOnline", { s: servicesInUse(online) })}</ActionButton>
         )}
         <div style={{ position: "relative" }}>
           <button className="btn soft" data-tour="doc-pick" onClick={(e) => { e.stopPropagation(); setDocMenu(!docMenu); }} disabled={!docs.length}>

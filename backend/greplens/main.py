@@ -562,9 +562,10 @@ def online_use(body: dict):
     return online.use(str(body.get("provider", "")))
 
 
-@app.patch("/api/ai/online/models")
-def online_models(body: dict):
-    return online.set_models(str(body.get("provider", "")), body)
+@app.post("/api/ai/online/job")
+def online_job(body: dict):
+    """Who does Questions ("fast") or Reviews ("review"): this computer or a connected service, and its model."""
+    return online.set_job(str(body.get("job", "")), str(body.get("provider", "")), body.get("model"))
 
 
 @app.post("/api/ai/source")
@@ -573,7 +574,7 @@ def ai_source(body: dict):
     source = body.get("source")
     if source not in ("local", "online"):
         raise HTTPException(400, "source must be local or online")
-    if source == "online" and not online.status()["provider"]:
+    if source == "online" and not online.status()["providers_chosen"]:
         raise HTTPException(409, "Connect an online service first.")
     save_settings({"ai_source": source})
     online.last_error.clear()
