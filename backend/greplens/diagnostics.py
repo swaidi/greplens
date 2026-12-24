@@ -40,6 +40,11 @@ def _tail(text: str, limit: int = 200_000) -> str:
     return text if len(text) <= limit else "...(earlier lines trimmed)...\n" + text[-limit:]
 
 
+def _jobs() -> str:
+    from . import online
+    return ", ".join(f"{job}={provider}" for job, provider in online.config()["jobs"].items())
+
+
 def _key_present() -> bool:
     from . import keystore, providers
     try:
@@ -69,7 +74,7 @@ def system_info() -> str:
         f"data folder: {data_dir()}",
         f"resources folder: {engine}",
         f"AI source: {s.get('ai_source', '?')}",
-        f"online provider: {(s.get('online') or {}).get('provider', '-')}",
+        f"online provider for each job: {_jobs()}",
         f"online key stored: {'yes' if _key_present() else 'no'}",
         f"engine: {s.get('engine', '?')}",
         f"models folder: {s.get('models_dir', '?')}",

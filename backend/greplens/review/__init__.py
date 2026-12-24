@@ -143,7 +143,7 @@ def prepare(state: ReviewState) -> ReviewState:
 
 def _system(state: ReviewState, task_text: str) -> str:
     chosen = [p["id"] for p in profiles.get_many((state.get("config") or {}).get("skills") or [])]
-    extra = instructions.for_prompt(state.get("workspace_id"), task_text, chosen)
+    extra = instructions.for_prompt(state.get("workspace_id"), task_text, chosen, role="review")
     return state["instructions"] + (f"\n\n{extra}" if extra else "")
 
 

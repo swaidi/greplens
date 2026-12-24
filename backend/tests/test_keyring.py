@@ -122,7 +122,7 @@ def test_online_ai_with_a_locked_keyring(start, monkeypatch):
         ring.items["openai"] = "sk-123456789012345"
         start(ring)
         shown = online.status()  # looking opens no window, and does not claim that the key is gone
-        assert shown["provider"] == "openai" and shown["connections"][0]["key_locked"] and ring.windows == 0
+        assert shown["jobs"]["fast"]["provider"] == "openai" and shown["connections"][0]["key_locked"] and ring.windows == 0
         with pytest.raises(online.OnlineError, match="locked"):  # it says so, and does not quietly use another AI
             online.target("fast")
         with pytest.raises(online.OnlineError, match="not removed"):
@@ -130,7 +130,7 @@ def test_online_ai_with_a_locked_keyring(start, monkeypatch):
         assert load_settings()["online"]["provider"] == "openai"
         ring.unlocks = True
         assert online.target("fast")["key"] == "sk-123456789012345"
-        assert online.disconnect()["provider"] is None and ring.items == {}
+        assert online.disconnect()["connections"] == [] and ring.items == {}
     finally:
         save_settings(before)
         online.last_error.clear()
