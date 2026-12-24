@@ -20,7 +20,7 @@ from . import __version__
 from .config import data_dir, load_settings, resources_dir
 
 # Anything resembling a key is blanked out before the file leaves the computer.
-_SECRET = re.compile(r"(sk-[A-Za-z0-9._-]{8,}|xoxb-[A-Za-z0-9-]+|AIza[A-Za-z0-9_-]{20,})")
+_SECRET = re.compile(r"((?:sk-|xai-|gsk_)[A-Za-z0-9._-]{8,}|xoxb-[A-Za-z0-9-]+|AIza[A-Za-z0-9_-]{20,})")
 
 # Logs and small settings worth including; large per-document data and the database are never included.
 _LOG_NAMES = ("backend.log", "online.log", "engine-embed.log", "engine-fast.log", "engine-review.log",
@@ -28,6 +28,10 @@ _LOG_NAMES = ("backend.log", "online.log", "engine-embed.log", "engine-fast.log"
 
 
 def _redact(text: str) -> str:
+    from . import online
+    host = online.custom_host()  # the user's own server is nobody else's business
+    if host and host not in ("localhost", "127.0.0.1", "::1"):
+        text = re.sub(rf"(?<![\w.-]){re.escape(host)}(?![\w-])", "[custom address]", text, flags=re.I)
     return _SECRET.sub("[removed]", text)
 
 

@@ -42,7 +42,7 @@ def _local() -> bool:
 
 def _provider_name() -> str:
     t = online.target("fast")
-    return providers.PROVIDERS[t["provider"]].name if t else "local"
+    return providers.label(t["provider"], t["base"]) if t else "local"
 
 
 def _limits() -> tuple[int, int]:

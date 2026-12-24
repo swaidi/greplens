@@ -11,8 +11,9 @@ import os
 import re
 import time
 from datetime import datetime
+from urllib.parse import urlsplit
 
-from . import keystore, providers
+from . import address, keystore, providers
 from .config import FAKE_AI, load_settings, save_settings
 from .providers import OnlineError
 
@@ -35,21 +36,33 @@ def set_workspace(workspace_id: str | None) -> None:
 
 def config() -> dict:
     """{"active": the provider in use or None, "connections": {provider: {"models", "available"}}}.
+    A custom address also has "base", and "no_key" when it needs none.
 
-    The provider in use is also stored on its own ("provider", "models", "available"), the only form before 0.4.0:
-    settings from an older version are read as one connection, and an older version finds what it expects.
+    Before 0.4.0 there was one provider, stored as "provider", "models" and "available". Those settings are read as one
+    connection. They are still written when an older version knows the provider in use, so that it keeps working.
     """
     saved = load_settings().get("online") or {}
     connections = {k: v for k, v in (saved.get("connections") or {}).items() if k in providers.PROVIDERS}
-    active = saved.get("provider") if saved.get("provider") in providers.PROVIDERS else None
-    if active:
-        connections[active] = {"models": saved.get("models") or {}, "available": saved.get("available") or []}
+    active = saved.get("provider") or saved.get("active")
+    if active not in providers.PROVIDERS or (active not in connections and not saved.get("provider")):
+        active = None
+    if saved.get("provider") and active:
+        connections[active] = {**connections.get(active, {}), "models": saved.get("models") or {}, "available": saved.get("available") or []}
     return {"active": active, "connections": connections}
 
 
+_BEFORE_040 = {"anthropic", "openai", "gemini", "openrouter"}
+
+
+def custom_host() -> str:
+    """The host of the user's custom address, or ""."""
+    saved = (load_settings().get("online") or {}).get("connections") or {}
+    return urlsplit((saved.get("custom") or {}).get("base") or "").hostname or ""
+
+
 def _save(active: str | None, connections: dict, **more) -> None:
-    current = {"provider": active, **connections[active]} if active else {}
-    save_settings({"online": {**current, "connections": connections}, **more})
+    older = {"provider": active, **connections[active]} if active in _BEFORE_040 else {}
+    save_settings({"online": {**older, "active": active, "connections": connections}, **more})
 
 
 LOCKED = ("Your key is in the system keyring, which is locked. Unlock it when your computer asks, then try again. "
@@ -78,12 +91,12 @@ def status() -> dict:
     for pid, conn in cfg["connections"].items():
         key, locked = None, False
         try:
-            key = keystore.get(pid)
+            key = None if conn.get("no_key") else keystore.get(pid)
         except keystore.KeyringLocked:
             locked = True
-        if key or locked:
+        if key or locked or conn.get("no_key"):
             p = providers.PROVIDERS[pid]
-            connected.append({"id": pid, "name": p.name, "tested": p.tested, "key_hint": _hint(key), "key_locked": locked,
+            connected.append({"id": pid, "name": providers.label(pid, conn.get("base", "")), "address": conn.get("base", ""), "tested": p.tested, "key_hint": _hint(key), "key_locked": locked,
                               "models": conn["models"], "available_models": conn["available"], "active": pid == cfg["active"]})
     active = next((c for c in connected if c["active"]), None)
     return {
@@ -121,12 +134,15 @@ def target(role: str) -> dict | None:
             return None
     cfg = config()
     provider = cfg["active"]
-    key = _key(provider) if provider else None
-    if not key:
+    if not provider:
         return None
-    models = cfg["connections"][provider]["models"]
+    conn = cfg["connections"][provider]
+    key = "" if conn.get("no_key") else _key(provider)
+    if not key and not conn.get("no_key"):
+        return None
+    models = conn["models"]
     model = models.get(role) or models.get("fast")
-    return {"provider": provider, "key": key, "model": model} if model else None
+    return {"provider": provider, "key": key, "model": model, "base": conn.get("base", "")} if model else None
 
 
 # ---------------------------------------------------------------- connecting a key
@@ -141,7 +157,16 @@ def _log(message: str) -> None:
         pass
 
 
-def connect(key: str, provider: str | None = None) -> dict:
+def check_address(text: str) -> dict:
+    """The exact address a custom provider would have, for the user to confirm. It is not contacted yet."""
+    try:
+        base = address.clean(text)
+        return {"address": base, "network": address.network(urlsplit(base).hostname or "")}
+    except address.BadAddress as exc:
+        raise OnlineError(str(exc)) from None
+
+
+def connect(key: str, provider: str | None = None, *, base: str = "", confirmed: str = "", model: str = "") -> dict:
     """Check a key, choose good models for each job, and save the key securely.
 
     The first provider is used at once. A further one waits until the user chooses it: connecting it must not change
@@ -149,7 +174,17 @@ def connect(key: str, provider: str | None = None) -> dict:
     """
     key = re.sub(r"\s+", "", key or "")
     found = providers.candidates(key)
-    if not key:
+    own = provider in providers.PROVIDERS and providers.PROVIDERS[provider].own_address
+    if own:
+        base = check_address(base)["address"]
+        if confirmed != base:
+            raise OnlineError("Confirm the exact address first.")
+        if known := providers.detect(key):
+            raise OnlineError(f"This key is for {providers.PROVIDERS[known].name}. It was not sent to the custom address.")
+        found = []
+    else:
+        base = ""
+    if not key and not own:
         raise OnlineError("Paste your key first.")
     if not provider and len(found) > 1:
         raise OnlineError(f"Choose the service first: keys from {' and '.join(providers.PROVIDERS[f].name for f in found)} look alike.")
@@ -166,15 +201,25 @@ def connect(key: str, provider: str | None = None) -> dict:
             models = {"fast": "fake-fast", "review": "fake-review"}
         else:
             _log("connect: asking the service for its models")
-            available = providers.list_models(provider, key)
+            try:
+                available = providers.list_models(provider, key, base)
+            except OnlineError:
+                if not model:
+                    raise
+                available = []
+            if model and model not in available:
+                available.insert(0, model)
             _log(f"connect: {len(available)} models listed")
-            models = providers.choose(provider, available)
+            models = {"fast": model, "review": model} if model else providers.choose(provider, available)
             _log(f"connect: chose {models}; sending a test question")
-            _try_chat(provider, key, models["fast"])
+            _try_chat(provider, key, models["fast"], base)
             _log("connect: test question answered")
         _log("connect: saving the key")
         try:
-            keystore.put(provider, key)
+            if key:
+                keystore.put(provider, key)
+            elif keystore.get(provider):  # an earlier address needed a key, this one does not
+                keystore.delete(provider)
         except keystore.KeyringLocked:
             raise OnlineError("The key works, but it was not saved, because the system keyring is locked. "
                               "Connect again, and unlock the keyring when your computer asks.") from None
@@ -187,7 +232,8 @@ def connect(key: str, provider: str | None = None) -> dict:
         raise OnlineError(f"GrepLens could not finish connecting: {exc}") from exc
     cfg = config()
     first = status()["provider"] is None  # none in use, or its key is gone
-    cfg["connections"][provider] = {"models": models, "available": available[:200]}
+    cfg["connections"][provider] = {"models": models, "available": available[:200],
+                                    **({"base": base} if own else {}), **({"no_key": True} if own and not key else {})}
     _save(provider if first else cfg["active"], cfg["connections"], **({"ai_source": "online"} if first else {}))
     last_error.clear()
     return status()
@@ -230,9 +276,9 @@ def set_models(provider: str, models: dict) -> dict:
     return status()
 
 
-def _try_chat(provider: str, key: str, model: str) -> None:
+def _try_chat(provider: str, key: str, model: str, base: str) -> None:
     """A tiny request, so a key without credit is found now rather than in the middle of a review."""
-    providers.send(provider, key, model, [{"role": "user", "content": "Reply with the word OK."}], max_tokens=20, temperature=0)
+    providers.send(provider, key, model, [{"role": "user", "content": "Reply with the word OK."}], max_tokens=20, temperature=0, base=base)
 
 
 # ---------------------------------------------------------------- calling the service
@@ -240,11 +286,11 @@ def _try_chat(provider: str, key: str, model: str) -> None:
 def chat(t: dict, role: str, messages: list[dict], *, max_tokens: int, temperature: float, json_mode: bool) -> str:
     try:
         text, usage_in, usage_out = providers.send(t["provider"], t["key"], t["model"], messages, max_tokens=max_tokens,
-                                                   temperature=temperature, json_mode=json_mode)
+                                                   temperature=temperature, json_mode=json_mode, base=t.get("base", ""))
     except OnlineError as exc:
         _remember_error(str(exc))
         raise
-    _record(t["model"], usage_in, usage_out)
+    _record(t["model"], usage_in, usage_out, known_price=not t.get("base"))
     last_error.clear()
     return text
 
@@ -264,11 +310,11 @@ def _price(model: str) -> tuple[float, float] | None:
     return None
 
 
-def _record(model: str, tokens_in: int, tokens_out: int) -> None:
+def _record(model: str, tokens_in: int, tokens_out: int, known_price: bool = True) -> None:
     month = datetime.now().strftime("%Y-%m")
     all_usage = load_settings().get("ai_usage", {})
     u = all_usage.get(month, {"input": 0, "output": 0, "cost": 0.0, "requests": 0, "unpriced": 0})
-    price = _price(model)
+    price = _price(model) if known_price else None
     u["input"] += tokens_in
     u["output"] += tokens_out
     u["requests"] += 1

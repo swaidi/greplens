@@ -1240,7 +1240,7 @@ def test_several_providers(client, online_keys):
     # choosing one, and its own models
     assert post("use", provider="deepseek").json()["provider"] == "deepseek"
     client.patch("/api/ai/online/models", json={"provider": "mistral", "fast": "other"})
-    assert online.target("fast") == {"provider": "deepseek", "key": "sk-abcdefghijklmnop", "model": "fake-fast"}
+    assert online.target("fast") == {"provider": "deepseek", "key": "sk-abcdefghijklmnop", "model": "fake-fast", "base": ""}
     assert next(c for c in online.status()["connections"] if c["id"] == "mistral")["models"]["fast"] == "other"
     assert post("use", provider="openai").status_code == 503
     # removing one that is not in use changes nothing else; removing the one in use goes back to this computer
@@ -1262,6 +1262,9 @@ def test_settings_from_before_several_providers(online_keys):
     online.connect("AIzaabcdefghijklmnop")
     saved = load_settings()["online"]  # an older version still finds its three settings
     assert {k: saved[k] for k in old} == old and set(saved["connections"]) == {"anthropic", "gemini"}
+    online.connect("gsk_abcdefghijklmnop")
+    online.use("groq")  # a provider that an older version does not know is not offered to it
+    assert "provider" not in load_settings()["online"] and online.status()["provider"] == "groq"
 
 
 def test_new_providers_requests(monkeypatch):
@@ -1302,3 +1305,94 @@ def test_new_providers_requests(monkeypatch):
     with pytest.raises(providers.OnlineError, match="too many requests"):
         body("groq", "openai/gpt-oss-120b")
     assert not providers.reads_images("groq", "openai/gpt-oss-120b") and providers.reads_images("openai", "gpt-5.5-mini")
+
+
+def test_custom_addresses_that_are_allowed(monkeypatch):
+    import socket
+    from greplens import address
+    names = {"home.lan": ["192.168.1.9"], "ai.example.com": ["93.184.216.34"], "mixed.example": ["192.168.1.9", "93.184.216.34"],
+             "2130706433": ["127.0.0.1"], "localhost": ["127.0.0.1", "::1"]}
+
+    def lookup(host, *_a, **_k):
+        if host not in names:
+            raise socket.gaierror
+        return [(0, 0, 0, "", (ip, 0)) for ip in names[host]]
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    for typed, used in {
+        "https://ai.example.com/v1/": "https://ai.example.com/v1", "ai.example.com": "https://ai.example.com/v1",
+        "https://ai.example.com/api/v1/chat/completions": "https://ai.example.com/api/v1",
+        "http://localhost:11434": "http://localhost:11434/v1", "http://127.0.0.1:8080/v1": "http://127.0.0.1:8080/v1",
+        "http://192.168.1.9:1234/v1/models": "http://192.168.1.9:1234/v1", "http://home.lan:1234": "http://home.lan:1234/v1",
+        "http://[fd00::5]:1234": "http://[fd00::5]:1234/v1", "HTTP://10.0.0.2": "http://10.0.0.2/v1",
+    }.items():
+        assert address.clean(typed) == used, typed
+    for refused in ("", "http://ai.example.com/v1", "http://93.184.216.34", "http://mixed.example", "http://[::ffff:93.184.216.34]/v1",
+                    "http://[2606:2800:220:1::1]", "http://100.64.0.1", "http://0.0.0.0", "http://unknown.example", "ftp://home.lan", "file:///etc/passwd",
+                    "https://user:pass@ai.example.com", "http://192.168.1.9@ai.example.com", "https://ai.example.com/v1?to=x",
+                    "https://ai.example.com/v1#x", "https://", "https://ai.example.com:99999", "http://192.168.1.9\\@ai.example.com"):
+        with pytest.raises(address.BadAddress):
+            address.clean(refused)
+    assert [address.network(h) for h in ("localhost", "home.lan", "ai.example.com")] == ["this", "private", "internet"]
+
+
+def test_custom_address(client, workspace, online_keys, monkeypatch):
+    import httpx
+    from greplens import diagnostics, online
+    sent = []
+
+    def answer(url, headers=None, json=None, timeout=None):
+        sent.append((url, headers, json))
+        if json is None:
+            return httpx.Response(200, json={"data": [{"id": "bge-m3"}, {"id": "qwen3-8b"}]})
+        return httpx.Response(200, json={"choices": [{"message": {"content": "<think>hmm</think> Yes"}}], "usage": {"prompt_tokens": 3, "completion_tokens": 1}})
+    monkeypatch.setattr(httpx, "get", answer)
+    monkeypatch.setattr(httpx, "post", answer)
+    monkeypatch.setattr(online, "FAKE_AI", False)
+
+    def connect(**body):
+        return client.post("/api/ai/online/connect", json={"provider": "custom", **body})
+    seen = client.post("/api/ai/online/check-address", json={"address": "http://192.168.1.9:8080"}).json()
+    assert seen == {"address": "http://192.168.1.9:8080/v1", "network": "private"} and not sent
+    # nothing is sent before the exact address is confirmed, nor a key that belongs to a known service
+    assert connect(address="http://192.168.1.9:8080").status_code == 422
+    assert connect(address="http://192.168.1.99:8080", confirmed=seen["address"]).status_code == 422
+    assert "Claude" in connect(address=seen["address"], confirmed=seen["address"], key="sk-ant-abcdefghijklmnop").json()["detail"]
+    assert client.post("/api/ai/online/check-address", json={"address": "http://93.184.216.34"}).status_code == 422 and not sent
+    # without a key
+    st = connect(address="http://192.168.1.9:8080", confirmed=seen["address"]).json()
+    assert st["provider"] == "custom" and st["provider_name"] == "Custom address (192.168.1.9:8080)" and online_keys == {}
+    assert all("Authorization" not in headers for _, headers, _ in sent)
+    t = online.target("fast")
+    assert t["model"] == "qwen3-8b"
+    before = online.usage()
+    assert online.chat(t, "fast", [{"role": "user", "content": "?"}], max_tokens=9, temperature=0, json_mode=False) == "Yes"
+    assert online.usage()["unpriced"] == before.get("unpriced", 0) + 1 and online.usage()["cost"] == before["cost"]
+    # a workspace kept on this computer never uses it
+    client.patch(f"/api/workspaces/{workspace['id']}", json={"local_only": 1})
+    online.set_workspace(workspace["id"])
+    assert online.target("fast") is None
+    online.set_workspace(None)
+    # with a key: stored with the others, and the address stays out of problem reports and packages
+    connect(address=seen["address"], confirmed=seen["address"], key="secret-key-123", model="my-model")
+    assert online_keys == {"custom": "secret-key-123"} and sent[-1][1]["Authorization"] == "Bearer secret-key-123"
+    assert online.target("review")["model"] == "my-model"
+    with zipfile.ZipFile(io.BytesIO(diagnostics.build_zip("note"))) as z:
+        assert not any(b"192.168.1.9" in z.read(n) for n in z.namelist())
+    with zipfile.ZipFile(io.BytesIO(client.get(f"/api/workspaces/{workspace['id']}/package").content)) as z:
+        assert not any(b"192.168.1.9" in z.read(n) for n in z.namelist())
+    # a server that repeats the key in its error does not put it on the screen
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(422, text="bad key secret-key-123"))
+    with pytest.raises(online.OnlineError) as failed:
+        online.chat(online.target("fast"), "fast", [{"role": "user", "content": "?"}], max_tokens=9, temperature=0, json_mode=False)
+    assert "secret-key-123" not in str(failed.value) and "422" in str(failed.value)
+    monkeypatch.setattr(httpx, "post", lambda *a, **k: httpx.Response(200, text="<html>Router</html>"))
+    assert "not as an AI service" in connect(address=seen["address"], confirmed=seen["address"], model="m").json()["detail"]
+    monkeypatch.setattr(httpx, "post", answer)
+    # the address is checked again before each request
+    import greplens.address as address
+    monkeypatch.setattr(address, "network", lambda host: "internet")
+    count = len(sent)
+    with pytest.raises(online.OnlineError, match="https"):
+        online.chat(online.target("fast"), "fast", [{"role": "user", "content": "?"}], max_tokens=9, temperature=0, json_mode=False)
+    assert len(sent) == count
+    client.patch(f"/api/workspaces/{workspace['id']}", json={"local_only": 0})

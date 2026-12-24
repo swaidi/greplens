@@ -8,6 +8,7 @@ follows the OpenAI format, add one entry to PROVIDERS.
   choose(id, models)        a good model for each job
   send(id, key, model, ..)  one request; returns the answer and the tokens used
 
+The "custom" provider is an address the user gives; list_models and send take it as `base`.
 A message's content is text, or a list of parts: {"type": "text", "text": ..} and {"type": "png", "data": base64}.
 This module knows nothing about workspaces or settings: online.py decides whether anything may go online.
 """
@@ -16,9 +17,12 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from urllib.parse import urlsplit
 
 import httpx
+
+from . import address
 
 
 class OnlineError(RuntimeError):
@@ -62,6 +66,8 @@ class Provider:
     headers: dict = field(default_factory=dict)     # extra headers
     key_check: str = ""                             # address that checks the key, when the model list is public
     json_setting: bool = True                       # accepts the setting that asks for a JSON answer
+    own_address: bool = False                       # the user gives the address, and the key is optional
+    timeout: int = 300                              # seconds to wait for an answer
     image_models: str = r""                         # pattern of the models that can read an image (all, unless given)
     adjust: Callable[[str, dict], None] | None = None   # changes a request for this provider's newer models
 
@@ -104,7 +110,12 @@ def _adjust_xai(model: str, body: dict) -> None:
         body["reasoning_effort"] = "low"
 
 
+def _adjust_custom(model: str, body: dict) -> None:
+    body["max_tokens"] += _THINKING_ROOM  # many open models think first
+
+
 _NONE = r"$^"
+_NOT_CHAT = r"embed|rerank|whisper|tts|guard|moderation|bge-"
 PROVIDERS: dict[str, Provider] = {
     "anthropic": Provider(
         name="Claude", company="Anthropic", base="https://api.anthropic.com/v1", format="anthropic",
@@ -167,16 +178,32 @@ PROVIDERS: dict[str, Provider] = {
         review=((r"^mistral-medium-latest$", _NONE), (r"^mistral-medium", _NONE), (r"^mistral-large", _NONE)),
         tested=False,
     ),
+    "custom": Provider(
+        name="Custom address", company="", base="", key_url="", billing_url="", steps=(), key_prefixes=(), own_address=True,
+        fast=((r"", _NOT_CHAT),), review=(), json_setting=False, timeout=900, adjust=_adjust_custom,
+    ),
 }
 
 # the only pages GrepLens opens in the browser for a provider
-ALLOWED_URLS = {url for p in PROVIDERS.values() for url in (p.key_url, p.billing_url)}
+ALLOWED_URLS = {url for p in PROVIDERS.values() for url in (p.key_url, p.billing_url) if url}
+HOSTS = {urlsplit(p.base).hostname for p in PROVIDERS.values() if p.base}
+
+
+def _at(provider: str, base: str) -> Provider:
+    p = PROVIDERS[provider]
+    return replace(p, base=base, name=label(provider, base)) if p.own_address else p
+
+
+def label(provider: str, base: str = "") -> str:
+    """The provider's name; for a custom address, with its host, so the user sees where documents go."""
+    p = PROVIDERS[provider]
+    return f"{p.name} ({urlsplit(base).netloc})" if p.own_address and base else p.name
 
 
 def for_interface() -> dict:
     """What the connection screen shows, in the order it is shown."""
     return {pid: {"name": p.name, "company": p.company, "key_url": p.key_url, "steps": list(p.steps),
-                  "free_tier": p.free_tier, "tested": p.tested, "key_prefixes": list(p.key_prefixes)} for pid, p in PROVIDERS.items()}
+                  "free_tier": p.free_tier, "tested": p.tested, "own_address": p.own_address, "key_prefixes": list(p.key_prefixes)} for pid, p in PROVIDERS.items()}
 
 
 def candidates(key: str) -> list[str]:
@@ -201,6 +228,8 @@ def choose(provider: str, ids: list[str]) -> dict:
     p = PROVIDERS[provider]
     fast = next((m for rule in p.fast if (m := _newest(ids, *rule))), None)
     review = next((m for rule in p.review if (m := _newest(ids, *rule))), None)
+    if not fast and p.own_address:
+        raise OnlineError(NO_LIST)
     if not fast:
         raise OnlineError("This key works, but no suitable model is available on it. Check the account on the service's website.")
     return {"fast": fast, "review": review or fast}
@@ -209,34 +238,43 @@ def choose(provider: str, ids: list[str]) -> dict:
 # ---------------------------------------------------------------- requests
 
 def _headers(p: Provider, key: str) -> dict:
+    if not key:
+        return {"Content-Type": "application/json"}
     if p.format == "anthropic":
         return {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
     return {"Authorization": f"Bearer {key}", "Content-Type": "application/json", **p.headers}
 
 
-def list_models(provider: str, key: str) -> list[str]:
-    p = PROVIDERS[provider]
+def list_models(provider: str, key: str, base: str = "") -> list[str]:
+    p = _at(provider, base)
+    _check_address(p)
 
     def get(path: str) -> httpx.Response:
         try:
             return httpx.get(p.base + path, headers=_headers(p, key), timeout=30)
         except httpx.HTTPError as exc:
-            raise OnlineError(NETWORK_MESSAGE) from exc
+            raise OnlineError(_unreachable(p)) from exc
     listing = get("/models?limit=1000" if p.format == "anthropic" else "/models")
     if p.key_check:
         check = get(p.key_check)
         if check.status_code != 200:
-            raise OnlineError(_explain(p, check.status_code, check.text))
+            raise OnlineError(_explain(p, check.status_code, _without(key, check.text)))
+    if p.own_address and listing.status_code not in (200, 401, 403):
+        raise OnlineError(NO_LIST)
     if listing.status_code != 200:
-        raise OnlineError(_explain(p, listing.status_code, listing.text))
-    ids = [str(m.get("id", "")).removeprefix("models/") for m in listing.json().get("data", [])]
+        raise OnlineError(_explain(p, listing.status_code, _without(key, listing.text)))
+    try:
+        ids = [str(m.get("id", "")).removeprefix("models/") for m in listing.json().get("data", [])]
+    except (ValueError, AttributeError, TypeError):  # not an AI service: a web page, for example
+        raise OnlineError(NO_LIST) from None
     return list(dict.fromkeys(i for i in ids if i))
 
 
 def send(provider: str, key: str, model: str, messages: list[dict], *, max_tokens: int, temperature: float,
-         json_mode: bool = False) -> tuple[str, int, int]:
+         json_mode: bool = False, base: str = "") -> tuple[str, int, int]:
     """One request: the answer, the tokens sent and the tokens received."""
-    p = PROVIDERS[provider]
+    p = _at(provider, base)
+    _check_address(p)
     write = _send_anthropic if p.format == "anthropic" else _send_openai
     return write(p, key, model, messages, max_tokens, temperature, json_mode)
 
@@ -255,7 +293,7 @@ def _send_anthropic(p: Provider, key: str, model: str, messages: list[dict], max
     if system:
         body["system"] = system + ("\nReply with JSON only." if json_mode else "")
     try:
-        data = _post(p, f"{p.base}/messages", _headers(p, key), body).json()
+        data = _post(p, key, f"{p.base}/messages", _headers(p, key), body).json()
     except _Unsupported as exc:
         raise OnlineError(_explain(p, 400, exc.text)) from None
     text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
@@ -281,7 +319,7 @@ def _send_openai(p: Provider, key: str, model: str, messages: list[dict], max_to
     # setting isn't supported.
     for _ in range(3):
         try:
-            data = _post(p, f"{p.base}/chat/completions", _headers(p, key), body).json()
+            data = _post(p, key, f"{p.base}/chat/completions", _headers(p, key), body).json()
             break
         except _Unsupported as exc:
             if exc.names("temperature") and "temperature" in body:
@@ -300,6 +338,7 @@ def _send_openai(p: Provider, key: str, model: str, messages: list[dict], max_to
     text = (choice.get("message") or {}).get("content") or ""
     if isinstance(text, list):  # Mistral's thinking models answer in parts: keep the answer, not the thinking
         text = "".join(str(part.get("text") or "") for part in text if part.get("type") == "text")
+    text = re.sub(r"^\s*<think>.*?</think>", "", text, flags=re.S)  # open models may put their thinking in the answer
     used = data.get("usage") or {}
     return text.strip(), used.get("prompt_tokens", 0), used.get("completion_tokens", 0)
 
@@ -317,34 +356,63 @@ class _Unsupported(Exception):
 _UNSUPPORTED = r"unsupported|not supported|does not support|deprecated|unrecognized|unknown|invalid.*(param|argument)"
 
 
-def _post(p: Provider, url: str, headers: dict, body: dict) -> httpx.Response:
+def _post(p: Provider, key: str, url: str, headers: dict, body: dict) -> httpx.Response:
     for attempt in range(3):
         try:
-            resp = httpx.post(url, headers=headers, json=body, timeout=httpx.Timeout(300, connect=15))
+            resp = httpx.post(url, headers=headers, json=body, timeout=httpx.Timeout(p.timeout, connect=15))
         except httpx.HTTPError as exc:
             if attempt == 2:
-                raise OnlineError(NETWORK_MESSAGE) from exc
+                raise OnlineError(_unreachable(p)) from exc
             time.sleep(2 * (attempt + 1))
             continue
         if resp.status_code == 200:
+            if p.own_address and not _is_answer(resp):
+                raise OnlineError(f"{p.base} answered, but not as an AI service. Check the address.")
             return resp
         if resp.status_code == 400 and re.search(_UNSUPPORTED, resp.text, re.I):
-            raise _Unsupported(resp.text)
+            raise _Unsupported(_without(key, resp.text))
         if resp.status_code in (429, 500, 502, 503, 504, 529) and attempt < 2 and not _no_credit(resp.text):
             time.sleep(int(resp.headers.get("retry-after", "0") or 0) or 3 * (attempt + 1))
             continue
-        raise OnlineError(_explain(p, resp.status_code, resp.text))
+        raise OnlineError(_explain(p, resp.status_code, _without(key, resp.text)))
     raise OnlineError("The online service is busy. Try again in a minute.")
 
 
 # ---------------------------------------------------------------- explaining problems
 
-NETWORK_MESSAGE = "GrepLens can't reach the online service. Check the internet connection and try again."
+NO_LIST = ("This address did not list its models. Check the address, or type the model's name under Model and connect again.")
+
+
+def _unreachable(p: Provider) -> str:
+    if p.own_address:
+        return (f"GrepLens can't reach {p.base}. Check that the device is switched on and connected, that the address and port "
+                "are right, and, for https, that its certificate is valid.")
+    return "GrepLens can't reach the online service. Check the internet connection and try again."
+
+
+def _check_address(p: Provider) -> None:
+    if p.own_address:
+        try:
+            address.require_safe(p.base)
+        except address.BadAddress as exc:
+            raise OnlineError(str(exc)) from None
 
 
 def _no_credit(text: str) -> bool:
     words = re.sub(r"https?://\S+", "", text)  # a link to a billing page is often offered with other problems
     return bool(re.search(r"credit|quota|billing|balance|insufficient|payment", words, re.I))
+
+
+def _is_answer(resp: httpx.Response) -> bool:
+    try:
+        return bool(resp.json()["choices"][0]["message"])
+    except (ValueError, LookupError, TypeError):  # a web page, for example
+        return False
+
+
+def _without(key: str, text: str) -> str:
+    """A server may repeat the key in its error; it must not reach the screen or a log."""
+    return text.replace(key, "[removed]") if key else text
 
 
 def _explain(p: Provider, code: int, text: str) -> str:
