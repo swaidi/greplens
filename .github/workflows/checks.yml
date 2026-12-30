@@ -45,6 +45,25 @@ jobs:
           sudo apt-get update -q && sudo apt-get install -y -q gnome-keyring dbus
           GREPLENS_TEST_KEYRING=1 dbus-run-session -- python -m pytest -q tests/test_keyring.py
 
+  shell:
+    name: Desktop shell
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
+            libssl-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Test
+        working-directory: src-tauri
+        run: cargo test
+
   interface:
     name: Interface
     runs-on: ubuntu-22.04
