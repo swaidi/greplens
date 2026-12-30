@@ -1396,3 +1396,69 @@ def test_custom_address(client, workspace, online_keys, monkeypatch):
         online.chat(online.target("fast"), "fast", [{"role": "user", "content": "?"}], max_tokens=9, temperature=0, json_mode=False)
     assert len(sent) == count
     client.patch(f"/api/workspaces/{workspace['id']}", json={"local_only": 0})
+
+
+def test_profiles_reject_path_traversal(client, workspace):
+    """A skill id becomes a file name, so a traversal id must never write outside the profiles folder."""
+    from greplens import package, profiles
+    from greplens.config import data_dir
+    settings = data_dir() / "settings.json"
+    before = settings.read_text(encoding="utf-8") if settings.exists() else ""
+    with pytest.raises(ValueError):
+        profiles.save({"id": "../settings", "name": "Evil"})
+    profiles.delete("../settings")  # must be a no-op, not delete settings.json
+    assert (settings.read_text(encoding="utf-8") if settings.exists() else "") == before
+    # an imported skill with an unsafe id is still added, but under a safe generated id
+    data = package.export(workspace["id"], "workspace")[0]
+    src = zipfile.ZipFile(io.BytesIO(data))
+    path = "Sample MEP Contract/GrepLens data/manifest.json"
+    manifest = json.loads(src.read(path))
+    manifest["workspace"]["id"] = "ws-traversal"
+    manifest["skills"] = [{"id": "../settings", "name": "Sneaky", "description": "x",
+                           "body": "Review payment terms, retention and advance payment clauses carefully. " * 12}]
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w") as zf:
+        for n in src.namelist():
+            zf.writestr(n, json.dumps(manifest) if n == path else src.read(n))
+    assert client.post("/api/packages/import", files={"file": ("t.zip", out.getvalue())}).json()["skills"] == 1
+    saved = [p for p in profiles.list_profiles() if p["name"] == "Sneaky"]
+    assert saved and profiles.valid_id(saved[0]["id"]) and saved[0]["id"] != "../settings"
+    if settings.exists():  # settings.json was not overwritten by the skill
+        assert "persona" not in json.loads(settings.read_text(encoding="utf-8"))
+
+
+def test_imported_notes_reanchor(client, workspace, tmp_path):
+    """A note with a quote but no segment (as imported) is re-anchored once the segments exist."""
+    from greplens import db, ingest
+    path = tmp_path / "anchor.pdf"
+    make_pdf(path, scanned_page=False)
+    with open(path, "rb") as fh:
+        doc = client.post(f"/api/workspaces/{workspace['id']}/documents", files={"file": ("anchor.pdf", fh)}).json()
+    doc = wait_ready(client, doc["id"])
+    seg = next(s for s in client.get(f"/api/documents/{doc['id']}/segments").json() if len(s["text"]) > 15)
+    nid = db.new_id()
+    db.insert("notes", {"id": nid, "workspace_id": workspace["id"], "document_id": doc["id"],
+                        "quote": seg["text"][:40], "segment_id": None, "mark": "note",
+                        "created": db.now(), "updated": db.now()})
+    assert ingest.anchor_imported(doc["id"]) >= 1
+    assert db.get("notes", nid)["segment_id"] == seg["id"]
+
+
+def test_download_queue_picks_up_late_model(monkeypatch):
+    """A model queued while another is downloading is picked up in the same run, not stranded."""
+    from greplens import models
+    started = []
+
+    def fake_download(model, folder, st):
+        started.append(model["id"])
+        st.update(status="done")
+        if model["id"] == "a":  # queue a second model mid-run
+            models._state["b"] = {"status": "queued", "done_bytes": 0, "total": 0, "speed": 0, "message": ""}
+
+    monkeypatch.setattr(models, "_download", fake_download)
+    monkeypatch.setattr(models, "by_id", lambda mid: {"id": mid})
+    models._state.clear()
+    models._pause.clear()
+    models._state["a"] = {"status": "queued", "done_bytes": 0, "total": 0, "speed": 0, "message": ""}
+    models._download_all(Path("/tmp"))
+    assert started == ["a", "b"]
