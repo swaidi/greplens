@@ -284,8 +284,9 @@ def start_downloads(model_ids: list[str], folder: str) -> dict:
         if _state.get(mid, {}).get("status") not in ("downloading", "done"):
             _state[mid] = {"status": "queued", "done_bytes": 0, "total": 0, "speed": 0, "message": ""}
     _pause.clear()
+    # A worker already running will pick up the newly queued models on its next loop.
     if _thread is None or not _thread.is_alive():
-        _thread = threading.Thread(target=_download_all, args=(model_ids, Path(folder)), daemon=True)
+        _thread = threading.Thread(target=_download_all, args=(Path(folder),), daemon=True)
         _thread.start()
     return progress()
 
@@ -303,18 +304,19 @@ def pause(flag: bool) -> dict:
         for m in pending:
             _state[m].update(status="queued", message="")
         if pending and (_thread is None or not _thread.is_alive()):
-            _thread = threading.Thread(target=_download_all, args=(pending, Path(load_settings()["models_dir"])),
+            _thread = threading.Thread(target=_download_all, args=(Path(load_settings()["models_dir"]),),
                                        daemon=True)
             _thread.start()
     return progress()
 
 
-def _download_all(model_ids: list[str], folder: Path) -> None:
-    for mid in model_ids:
-        if _pause.is_set():
+def _download_all(folder: Path) -> None:
+    # Keep taking the next queued model until none are left, so a model queued while another is
+    # downloading is still picked up (previously it waited until the next pause/resume).
+    while not _pause.is_set():
+        mid = next((m for m, s in _state.items() if s["status"] == "queued"), None)
+        if mid is None:
             return
-        if _state[mid]["status"] == "done":
-            continue
         try:
             _download(by_id(mid), folder, _state[mid])
         except Exception as exc:
