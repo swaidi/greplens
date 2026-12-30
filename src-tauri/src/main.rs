@@ -169,19 +169,17 @@ fn home_folder() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
-/// Remove API keys (sk-..., AIza...) from text before it is saved for sharing.
-fn redact(text: &str) -> String {
+/// Remove API keys (sk-, xai-, gsk_, xoxb-, AIza...) and the user's custom server host from text before sharing.
+/// Kept in step with the Python side in backend/greplens/diagnostics.py.
+fn redact(text: &str, host: &str) -> String {
+    const PREFIXES: [&[u8]; 5] = [b"sk-", b"xai-", b"gsk_", b"xoxb-", b"AIza"];
     let bytes = text.as_bytes();
     let key_char = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-');
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     let mut kept = 0;
     while i < bytes.len() {
-        let prefix = if bytes[i..].starts_with(b"sk-") || bytes[i..].starts_with(b"AIza") {
-            if bytes[i] == b's' { 3 } else { 4 }
-        } else {
-            0
-        };
+        let prefix = PREFIXES.iter().find(|p| bytes[i..].starts_with(*p)).map_or(0, |p| p.len());
         if prefix > 0 {
             let mut end = i + prefix;
             while end < bytes.len() && key_char(bytes[end]) {
@@ -198,7 +196,21 @@ fn redact(text: &str) -> String {
         i += 1;
     }
     out.push_str(&text[kept..]);
-    out
+    // The user's own server address is nobody else's business.
+    if host.is_empty() || matches!(host, "localhost" | "127.0.0.1" | "::1") {
+        out
+    } else {
+        out.replace(host, "[custom address]")
+    }
+}
+
+/// The host of the user's custom AI address, read straight from settings.json so it works when the back end is down.
+fn custom_host(data: &std::path::Path) -> String {
+    let Ok(raw) = std::fs::read_to_string(data.join("settings.json")) else { return String::new() };
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else { return String::new() };
+    let base = value.get("online").and_then(|o| o.get("connections")).and_then(|c| c.get("custom"))
+        .and_then(|c| c.get("base")).and_then(|b| b.as_str()).unwrap_or("");
+    Url::parse(base).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default()
 }
 
 /// Gather the logs and basic system information into a folder on the Desktop (or the home folder), with API keys
@@ -223,6 +235,7 @@ fn collect_diagnostics(app: &AppHandle) -> Option<String> {
         .map(|dir| dir.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "log")).collect())
         .unwrap_or_default();
     files.push(data.join("settings.json"));
+    let host = custom_host(&data);
     for file in files {
         if let (Ok(raw), Some(name)) = (std::fs::read(&file), file.file_name()) {
             let text = String::from_utf8_lossy(&raw);
@@ -231,7 +244,7 @@ fn collect_diagnostics(app: &AppHandle) -> Option<String> {
                 start += 1;
             }
             let tail = &text[start..];
-            let _ = std::fs::write(out.join(name), redact(tail));
+            let _ = std::fs::write(out.join(name), redact(tail, &host));
         }
     }
     Some(out.to_string_lossy().to_string())
@@ -477,6 +490,20 @@ mod tests {
     #[test]
     fn keys_are_removed_and_other_text_kept() {
         let text = "key sk-ant-api03-ABCDEFGH123 and AIzaSyD0123456789 but sk-short and naïve text";
-        assert_eq!(redact(text), "key [removed] and [removed] but sk-short and naïve text");
+        assert_eq!(redact(text, ""), "key [removed] and [removed] but sk-short and naïve text");
+    }
+
+    #[test]
+    fn new_prefixes_and_custom_host_removed() {
+        assert_eq!(
+            redact("xai-ABCDEFGH12345 gsk_ABCDEFGH12345 xoxb-123456789012", ""),
+            "[removed] [removed] [removed]"
+        );
+        assert_eq!(
+            redact("connecting to ai.mycompany.local now", "ai.mycompany.local"),
+            "connecting to [custom address] now"
+        );
+        // a local host is not redacted
+        assert_eq!(redact("http://127.0.0.1:8710/x", "127.0.0.1"), "http://127.0.0.1:8710/x");
     }
 }
