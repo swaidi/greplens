@@ -105,29 +105,36 @@ DEFAULTS = {
     "author": "You",
 }
 
-_lock = threading.Lock()
+# Re-entrant so the whole read-modify-write in save_settings() can be held under one lock without
+# deadlocking if a helper calls back in; background threads and API handlers write settings concurrently.
+_lock = threading.RLock()
 
 
 def settings_path() -> Path:
     return data_dir() / "settings.json"
 
 
-def load_settings() -> dict:
-    with _lock:
-        try:
-            stored = json.loads(settings_path().read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            stored = {}
+def _load_unlocked() -> dict:
+    try:
+        stored = json.loads(settings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        stored = {}
     merged = dict(DEFAULTS)
     merged.update(stored)
     return merged
 
 
-def save_settings(changes: dict) -> dict:
-    current = load_settings()
-    current.update(changes)
+def load_settings() -> dict:
     with _lock:
+        return _load_unlocked()
+
+
+def save_settings(changes: dict) -> dict:
+    # Read, merge and write under one lock, so two overlapping saves cannot clobber each other.
+    with _lock:
+        current = _load_unlocked()
+        current.update(changes)
         tmp = settings_path().with_suffix(".tmp")
         tmp.write_text(json.dumps(current, indent=2, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, settings_path())
-    return current
+        return current
