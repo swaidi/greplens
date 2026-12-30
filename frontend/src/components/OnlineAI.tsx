@@ -100,12 +100,13 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
     const added = s.connections.find((c) => c.id === id) ?? s.connections.find((c) => c.active);
     return t(added?.active ? "connectedReady" : "connectedNotUsed", { s: added?.name ?? "" });
   };
-  const connect = async (value = key) => {
+  const connect = async (value = key, prov = provider) => {
     if (!value.trim() || busy) return;
     setBusy(true); setError("");
     try {
-      const s = await api.post<OnlineStatus>("/api/ai/online/connect", { key: value, provider });
-      setDone(connectedText(s, provider ?? detect(value))); setKey("");
+      // pass the provider explicitly: after a paste, the provider state has not re-rendered yet
+      const s = await api.post<OnlineStatus>("/api/ai/online/connect", { key: value, provider: prov });
+      setDone(connectedText(s, prov ?? detect(value))); setKey("");
       onConnected(s);
     } catch (e) { setError(String(e).replace(/^Error: /, "")); }
     setBusy(false);
@@ -165,11 +166,11 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
             onChange={(e) => { setKey(e.target.value); const d = detect(e.target.value); if (d && !provider) setProvider(d); }}
             onPaste={(e) => {
               const v = e.clipboardData.getData("text");
-              if (v.trim().length > 20) { e.preventDefault(); setKey(v); const d = detect(v); if (d && (!provider || d !== provider)) setProvider(d); setTimeout(() => connect(v), 0); }
+              if (v.trim().length > 20) { e.preventDefault(); setKey(v); const d = detect(v); if (d && (!provider || d !== provider)) setProvider(d); connect(v, d ?? provider); }
             }}
             onKeyDown={(e) => e.key === "Enter" && connect()} />
           <ActionButton className="btn big" disabled={busy} onClick={async () => {
-            try { const v = await navigator.clipboard.readText(); setKey(v); const d = detect(v); if (d) setProvider(d); connect(v); }
+            try { const v = await navigator.clipboard.readText(); setKey(v); const d = detect(v); if (d) setProvider(d); connect(v, d ?? provider); }
             catch { keyBox.current?.focus(); }
           }}>{t("paste")}</ActionButton>
           <ActionButton className="btn big primary" disabled={!key.trim() || busy} onClick={() => connect()}>{busy ? t("checking") : t("connect")}</ActionButton>
