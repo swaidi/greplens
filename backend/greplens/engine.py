@@ -27,7 +27,8 @@ _procs: dict[str, subprocess.Popen] = {}
 _keys: dict[int, str] = {}        # port -> the private key of the engine on it (new on every start)
 _last_used: dict[str, float] = {}  # role -> when it was last asked something
 _busy: dict[str, int] = {}         # role -> requests in progress (an engine is never stopped while busy)
-_lock = threading.Lock()
+# Re-entrant: the idle-stop holds it across its check-and-stop so a request cannot become busy in between.
+_lock = threading.RLock()
 _job = None  # Windows job object: engine processes end automatically when the back end ends
 
 
@@ -163,13 +164,15 @@ class busy:
 
     def __enter__(self):
         if self.role:
-            _busy[self.role] = _busy.get(self.role, 0) + 1
+            with _lock:
+                _busy[self.role] = _busy.get(self.role, 0) + 1
         return self
 
     def __exit__(self, *exc):
         if self.role:
-            _busy[self.role] = max(0, _busy.get(self.role, 1) - 1)
-            _last_used[self.role] = time.time()
+            with _lock:
+                _busy[self.role] = max(0, _busy.get(self.role, 1) - 1)
+                _last_used[self.role] = time.time()
 
 
 def stop_idle() -> list[str]:
@@ -178,10 +181,12 @@ def stop_idle() -> list[str]:
     if minutes <= 0:
         return []
     stopped = []
-    for role, proc in list(_procs.items()):
-        if proc.poll() is None and not _busy.get(role) and time.time() - _last_used.get(role, time.time()) > minutes * 60:
-            stop(role)
-            stopped.append(role)
+    # Decide and stop under the lock, so a request cannot become busy between the check and the stop.
+    with _lock:
+        for role, proc in list(_procs.items()):
+            if proc.poll() is None and not _busy.get(role) and time.time() - _last_used.get(role, time.time()) > minutes * 60:
+                stop(role)
+                stopped.append(role)
     if stopped:
         from . import activity
         activity.log("engine", f"Stopped the idle AI engine ({', '.join(stopped)}) after {minutes:g} minutes without use")
@@ -216,13 +221,15 @@ def _start(role: str, model_path: str, port: int, no_slots: bool = True) -> None
         args += ["--embedding", "--pooling", "cls", "-c", "8192", "-b", "8192", "-ub", "8192"]
     else:
         args += ["-c", "16384"]
-    log = open(data_dir() / "logs" / f"engine-{role}.log", "ab")
     flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
     from .config import system_env
     env = system_env()
     if sys.platform != "win32":  # the engine's libraries sit next to it
         env["LD_LIBRARY_PATH"] = os.pathsep.join(filter(None, [os.path.dirname(binary), env.get("LD_LIBRARY_PATH", "")]))
-    _procs[role] = subprocess.Popen(args, stdout=log, stderr=log, creationflags=flags, env=env)
+    # Close the parent's copy of the log handle right after the child starts; the child keeps its own.
+    # Leaving it open leaked a file descriptor on every start and locked the log file on Windows.
+    with open(data_dir() / "logs" / f"engine-{role}.log", "ab") as log:
+        _procs[role] = subprocess.Popen(args, stdout=log, stderr=log, creationflags=flags, env=env)
     _tie_to_backend(_procs[role])
     _keys[port] = key
     _last_used[role] = time.time()

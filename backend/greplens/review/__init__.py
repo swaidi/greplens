@@ -225,10 +225,16 @@ COMPARE_PROMPT = (
     'Return {"findings": []} when they say the same thing. Write in the language of the draft.')
 _REF_CACHE: dict[str, list[dict]] = {}
 
+# How many reviews are running now, so finishing one does not stop the shared engine out from under another.
+_active = 0
+_active_lock = threading.Lock()
+
 
 def _reference_text(state: ReviewState, segs: list[dict], title: str) -> tuple[str, list[dict]]:
     ref_id = state["config"].get("compare_with", "")
     if ref_id not in _REF_CACHE:
+        if len(_REF_CACHE) >= 8:  # bound it, so a cancelled compare review can't leak reference segments
+            _REF_CACHE.clear()
         _REF_CACHE[ref_id] = segments_of(ref_id)
     ref = _REF_CACHE[ref_id]
     clauses = {s["clause"] for s in segs if s["clause"]}
@@ -379,7 +385,10 @@ def _missing_articles(state: ReviewState, segments: list[dict]) -> None:
 
 def finalize(state: ReviewState) -> ReviewState:
     db.update("reviews", state["review_id"], {"status": "done", "message": "Review complete", "updated": db.now()})
-    engine.stop("review")  # free the memory used by the larger review model
+    with _active_lock:
+        last = _active <= 1
+    if last:  # only when no other review is still running, or it would be killed mid-review
+        engine.stop("review")  # free the memory used by the larger review model
     from .. import events
     count = len(db.query("SELECT id FROM findings WHERE review_id = ?", (state["review_id"],)))
     events.for_document(state["document_id"], "Review complete", f"{count} finding{'s' if count != 1 else ''}", panel="review")
@@ -418,9 +427,12 @@ def start(document_id: str, config: dict) -> dict:
 
 def _launch(review_id: str, document_id: str) -> None:
     def run():
+        global _active
         from .. import online
         doc = db.get("documents", document_id)
         online.set_workspace(doc["workspace_id"] if doc else None)
+        with _active_lock:
+            _active += 1
         try:
             _compiled().invoke({"review_id": review_id, "document_id": document_id}, {"recursion_limit": 100_000})
             if db.get("reviews", review_id)["status"] == "pausing":
@@ -431,6 +443,9 @@ def _launch(review_id: str, document_id: str) -> None:
             from .. import events, problems
             problems.record("GL-JOB-01", f"review: {exc}")
             events.for_document(document_id, "Review stopped (GL-JOB-01)", str(exc)[:120], ok=False, panel="review")
+        finally:
+            with _active_lock:
+                _active -= 1
     threading.Thread(target=run, daemon=True, name=f"review-{review_id[:6]}").start()
 
 
