@@ -340,8 +340,8 @@ def _import_skills(manifest: dict, report: dict) -> dict[str, str]:
                                              "reason": "; ".join(f.get("what", "") for f in verdict.get("findings", [])[:3])})
             continue
         item = {k: v for k, v in s.items() if k not in ("builtin", "added")}
-        if same:
-            item.pop("id", None)  # a different skill with the same id: add it under a new id
+        if same or not profiles.valid_id(item.get("id", "")):
+            item.pop("id", None)  # same id as another skill, or an unsafe id: add it under a fresh one
         saved = profiles.save({**item, "label": verdict["label"], "verdict": "ok"})
         mapping[s["id"]] = saved["id"]
         report["skills"] += 1
@@ -394,13 +394,18 @@ def _import_one(zf: zipfile.ZipFile, manifest_path: str, report: dict) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             src = Path(tmp) / Path(member).name
             src.write_bytes(zf.read(member))
-            new = ingest.add_document(ws["id"], d["filename"], src, d.get("revision_of"),
+            # revision_of is the sender's id for the previous version; map it to this computer's id.
+            rev_of = d.get("revision_of")
+            new = ingest.add_document(ws["id"], d["filename"], src, doc_map.get(rev_of, rev_of),
                                       document_id=None if db.get("documents", d["id"]) else d["id"])
         doc_map[d["id"]] = new["id"]
         added["documents"] += 1
+    # The sender's segment ids mean nothing here (the documents are re-segmented on import), so drop them and
+    # re-anchor each note/finding on its quoted text once the new segments exist (see ingest.anchor_imported).
     for n in manifest["notes"]:
         if not db.get("notes", n["id"]):
-            db.insert("notes", _known("notes", {**n, "workspace_id": ws["id"], "document_id": doc_map.get(n["document_id"], n["document_id"])}))
+            db.insert("notes", _known("notes", {**n, "workspace_id": ws["id"], "segment_id": None,
+                                                "document_id": doc_map.get(n["document_id"], n["document_id"])}))
             added["notes"] += 1
     for r in manifest.get("reviews", []):
         if not db.get("reviews", r["id"]):
@@ -408,8 +413,12 @@ def _import_one(zf: zipfile.ZipFile, manifest_path: str, report: dict) -> None:
                                                     "status": "done" if r["status"] == "done" else "paused"}))
     for f in manifest.get("findings", []):
         if not db.get("findings", f["id"]):
-            db.insert("findings", _known("findings", {**f, "document_id": doc_map.get(f["document_id"], f["document_id"])}))
+            db.insert("findings", _known("findings", {**f, "segment_id": None,
+                                                      "document_id": doc_map.get(f["document_id"], f["document_id"])}))
             added["findings"] += 1
+    # Documents that already existed are not re-ingested, so anchor their imported notes/findings now.
+    for new_id in set(doc_map.values()):
+        ingest.anchor_imported(new_id)
     for b in manifest.get("bookmarks", []):
         if not db.get("bookmarks", b["id"]):
             db.insert("bookmarks", _known("bookmarks", {**b, "document_id": doc_map.get(b["document_id"], b["document_id"])}))

@@ -127,9 +127,30 @@ def process(doc_id: str) -> None:
                          lambda n, t: _set(doc_id, "index", 0.55 + 0.45 * n / t, f"Indexing {n} of {t}"))
     if doc.get("revision_of"):
         carry_over_notes(doc["revision_of"], doc_id)
+    anchor_imported(doc_id)  # imported notes/findings carry a quote but no segment until the new segments exist
     _set(doc_id, "ready", 1.0, "")
     from . import events
     events.for_document(doc_id, "Document ready", panel="doc")
+
+
+def anchor_imported(document_id: str) -> int:
+    """Re-anchor notes and findings that carry a quote but no segment (e.g. imported from a package),
+    now that this document's segments exist. Rows that already have a segment, or no quote, are left alone."""
+    from .review import locate
+
+    segments = segments_of(document_id)
+    if not segments:
+        return 0
+    fixed = 0
+    for table in ("notes", "findings"):
+        for row in db.query(f"SELECT id, quote, segment_id FROM {table} WHERE document_id = ?", (document_id,)):
+            if row.get("segment_id") or not (row.get("quote") or "").strip():
+                continue
+            seg = locate(row["quote"], segments)
+            if seg:
+                db.update(table, row["id"], {"segment_id": seg["id"], "page": seg["page"]})
+                fixed += 1
+    return fixed
 
 
 def carry_over_notes(old_id: str, new_id: str) -> int:

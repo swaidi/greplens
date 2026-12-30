@@ -10,9 +10,16 @@ from ..config import data_dir
 
 BUILTIN = Path(__file__).with_name("builtin.json")
 
+# A skill id becomes a file name, so it must not reach outside the profiles folder (e.g. "../settings").
+_VALID_ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+
 
 def _user_dir() -> Path:
     return data_dir() / "profiles"
+
+
+def valid_id(pid: str) -> bool:
+    return bool(_VALID_ID.match(str(pid)))
 
 
 def list_profiles() -> list[dict]:
@@ -49,7 +56,10 @@ def save(profile: dict) -> dict:
         if profile.get(key) is not None:
             item[key] = profile[key]
     item["added"] = profile.get("added") or time.time()
-    (_user_dir() / f"{pid}.json").write_text(json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8")
+    path = _user_dir() / f"{pid}.json"
+    if not valid_id(pid) or path.resolve().parent != _user_dir().resolve():
+        raise ValueError(f"invalid skill id: {pid!r}")
+    path.write_text(json.dumps(item, indent=2, ensure_ascii=False), encoding="utf-8")
     return item
 
 
@@ -60,6 +70,10 @@ def prompt_text(ids: list[str]) -> list[tuple[str, str]]:
 
 
 def delete(pid: str) -> None:
+    if not valid_id(pid):
+        return
     path = _user_dir() / f"{pid}.json"
+    if path.resolve().parent != _user_dir().resolve():
+        return
     if path.exists():
         path.unlink()
