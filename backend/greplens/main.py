@@ -58,6 +58,13 @@ _LOCAL_HOSTS = {"127.0.0.1", "localhost"} | ({"testserver"} if os.environ.get("G
 _LOCAL_ORIGIN = re.compile(r"(https?://(127\.0\.0\.1|localhost)(:\d+)?|tauri://localhost|https?://tauri\.localhost)")
 
 
+# A strict policy for the interface page: everything loads from the app itself; nothing is fetched from, or
+# sent to, the outside. blob:/wasm cover the PDF viewer's worker; 'unsafe-inline' style covers inline styles.
+_CSP = ("default-src 'self'; script-src 'self' 'wasm-unsafe-eval' blob:; style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; "
+        "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'")
+
+
 @app.middleware("http")
 async def _local_only(request, call_next):
     """Only GrepLens's own window may use this server. Another site open in a browser is refused, both directly
@@ -1060,7 +1067,8 @@ if STATIC.is_dir():
         if path and file.is_relative_to(STATIC) and file.is_file():  # never a file outside the interface folder
             return FileResponse(file)
         # the page itself is never cached, so an update always shows the new interface
-        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store, max-age=0"})
+        return FileResponse(STATIC / "index.html", headers={"Cache-Control": "no-store, max-age=0",
+                                                            "Content-Security-Policy": _CSP})
 
 
 def run(open_browser: bool = False) -> None:

@@ -490,6 +490,11 @@ def _rgb(hex_color: str) -> tuple:
     return tuple(int(hex_color[i:i + 2], 16) / 255 for i in (0, 2, 4))
 
 
+def _safe_color(value, fallback: str = "#1D4F91") -> str:
+    """Only a plain hex colour goes into the HTML style, so a stored colour string cannot inject CSS."""
+    return value if isinstance(value, str) and re.fullmatch(r"#[0-9a-fA-F]{3,8}", value) else fallback
+
+
 FONT_CSS = {"sans": "sans-serif", "serif": "serif", "mono": "monospace"}
 
 
@@ -505,7 +510,7 @@ def _textbox(page, n: dict) -> None:
         size = float(style.get("fs") or 12 / 595) * w
         deco = " ".join(x for x in ("underline" if style.get("underline") else "", "line-through" if style.get("strike") else "") if x)
         css = (f"font-family:{FONT_CSS.get(style.get('font') or 'sans', 'sans-serif')};font-size:{size:.1f}px;line-height:1.3;"
-               f"color:{style.get('color') or '#1D4F91'};font-weight:{'bold' if style.get('bold') else 'normal'};"
+               f"color:{_safe_color(style.get('color'))};font-weight:{'bold' if style.get('bold') else 'normal'};"
                f"font-style:{'italic' if style.get('italic') else 'normal'};text-decoration:{deco or 'none'};margin:0")
         body = _html.escape(text).replace("\n", "<br>")
         rect = pymupdf.Rect(rx * w, ry * h, min(w, (rx + rw) * w), h)  # the text may run below the box, as on screen
