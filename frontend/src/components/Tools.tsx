@@ -137,7 +137,7 @@ function SummaryTool({ doc, page, reloadNotes, sectionRequest }: ToolsProps) {
   useEffect(() => {
     if (sectionRequest && sectionRequest.ts !== last.current) {
       last.current = sectionRequest.ts;
-      run({ segment_ids: sectionRequest.segment_ids, section_title: sectionRequest.title, length, language: lang });
+      void run({ segment_ids: sectionRequest.segment_ids, section_title: sectionRequest.title, length, language: lang });
     }
   }, [sectionRequest]); // eslint-disable-line
   const r = job?.status === "done" ? job.result as { text: string; pages: string; section: string } : null;

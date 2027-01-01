@@ -35,7 +35,7 @@ export function UpdateOffer({ update, onDismiss, inline = false }: { update: Upd
       {!inst && (
         <div className="row">
           <ActionButton className="btn primary" disabled={!update.asset} onClick={start}>{t("updateNow")}</ActionButton>
-          <button className="btn" onClick={() => { api.post("/api/updates/later"); onDismiss?.(); }}>{t("remindLater")}</button>
+          <button className="btn" onClick={() => { void api.post("/api/updates/later"); onDismiss?.(); }}>{t("remindLater")}</button>
         </div>
       )}
       {inst && inst.status === "downloading" && (
@@ -65,7 +65,7 @@ export function UpdateBanner() {
 export function SkillPicker({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   const { lang } = useI18n();
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  useEffect(() => { api.get<Profile[]>("/api/profiles").then(setProfiles); }, []);
+  useEffect(() => { void api.get<Profile[]>("/api/profiles").then(setProfiles); }, []);
   const toggle = (id: string) => {
     if (value.includes(id)) onChange(value.filter((x) => x !== id));
     else onChange(value.length < 3 ? [...value, id] : [...value.slice(1), id]);
@@ -98,14 +98,14 @@ export default function Home({ go }: { go: (v: View) => void }) {
   const nameOf = (id: string) => items.find((w) => w.id === id)?.name ?? id;
   const removeMany = async (ids: string[]) => {
     await api.post("/api/workspaces/delete", { ids });
-    setConfirmDelete(null); setSelected([]); setSelecting(false); load();
+    setConfirmDelete(null); setSelected([]); setSelecting(false); void load();
   };
   const [version, setVersion] = useState("");
-  useEffect(() => { appVersion().then(setVersion); }, []);
+  useEffect(() => { void appVersion().then(setVersion); }, []);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const load = () => api.get<Workspace[]>("/api/workspaces").then(setItems);
-  useEffect(() => { load(); api.get<Profile[]>("/api/profiles").then(setProfiles); }, []);
+  useEffect(() => { void load(); void api.get<Profile[]>("/api/profiles").then(setProfiles); }, []);
   const skillName = (id: string) => { const p = profiles.find((x) => x.id === id); return p ? (lang === "ar" ? p.name_ar : p.name) : id; };
 
   const create = async () => {
@@ -121,7 +121,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
       setMessage(`${who}: +${r.documents} ${t("documents")}, +${r.notes} ${t("notesCount")}`
         + (r.skills ? `, +${r.skills} ${t("skillsCount")}` : "")
         + (r.skipped_skills.length ? `. ${t("pkgSkippedSkills")}: ${r.skipped_skills.map((s) => s.name).join(", ")}` : ""));
-      load();
+      void load();
     } catch (e) { setMessage(String(e)); }
   };
   const pkgDrop = useFileDrop(".greplens,.zip", ([f]) => importPkg(f));
@@ -148,7 +148,7 @@ export default function Home({ go }: { go: (v: View) => void }) {
             <p className="muted" style={{ margin: 0 }}>{t("workspacesHint")}</p>
           </div>
           <input ref={fileRef} type="file" accept=".greplens,.zip" hidden
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) importPkg(f); e.target.value = ""; }} />
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) void importPkg(f); e.target.value = ""; }} />
           <button className="btn big" data-tour="import" onClick={() => fileRef.current?.click()}><IconDownload />{t("importPackage")}</button>
           <button className="btn big primary" data-tour="new-ws" onClick={() => { setName(""); setSkills(["general"]); setLocalOnly(false); setCreating(true); }}>+ {t("newWorkspace")}</button>
         </div>

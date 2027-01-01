@@ -61,7 +61,7 @@ export function StickyNote({ note: n, number, pageW, pageH, anchor, active, onOp
           if (Math.abs(e.clientX - d.x0) + Math.abs(e.clientY - d.y0) > 3) d.moved = true;
           setPos({ x: Math.min(1 - 40 / pageW, Math.max(-0.05, d.px + dx)), y: Math.min(0.98, Math.max(0, d.py + dy)) });
         }}
-        onPointerUp={() => { if (drag.current?.moved) keep({}); drag.current = null; }}>
+        onPointerUp={() => { if (drag.current?.moved) void keep({}); drag.current = null; }}>
         <span className="note-num" style={{ background: n.mark === "ink" ? "#FDECEA" : n.mark ? colorOf(n.color) : "var(--chip)" }}>{number}</span>
         {n.category && <span className={`pill ${n.category}`}>{t(n.category as Key)}</span>}
         <span className="grow" />
@@ -69,16 +69,16 @@ export function StickyNote({ note: n, number, pageW, pageH, anchor, active, onOp
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
             <path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7" /></svg></button>
         <button className="sticky-btn" aria-label={t("hideSticky")} title={t("hideSticky")}
-          onClick={() => { keep({ open: false }); onClose(); }}>
+          onClick={() => { void keep({ open: false }); onClose(); }}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" aria-hidden="true">
             <path d="M5 12h14" /></svg></button>
       </div>
       {n.quote && <div className="sticky-quote" dir="auto">“{n.quote.length > 90 ? n.quote.slice(0, 90) + "…" : n.quote}”</div>}
       <textarea dir="auto" value={body} placeholder={t("notePlaceholder")} autoFocus={active && !n.body} rows={Math.min(8, Math.max(3, body.split("\n").length))}
         onFocus={onOpen} onChange={(e) => setBody(e.target.value)}
-        onBlur={() => { if (body !== (n.body ?? "")) notesApi.patch(n, { body }).then(reload); }} />
+        onBlur={() => { if (body !== (n.body ?? "")) void notesApi.patch(n, { body }).then(reload); }} />
       {active && body.trim() && <AiAssist compact text={body} documentId={n.document_id}
-        onApply={(text) => { setBody(text); notesApi.patch(n, { body: text }).then(reload); }} />}
+        onApply={(text) => { setBody(text); void notesApi.patch(n, { body: text }).then(reload); }} />}
       {n.handwriting?.length ? <HandwritingView strokes={n.handwriting} /> : null}
     </div>
   );

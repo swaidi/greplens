@@ -36,7 +36,7 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
     const timer = setInterval(async () => {
       const p = await api.get<DlProgress>("/api/models/progress");
       setDl(p);
-      if (!Object.values(p.items).some((x) => ["queued", "downloading", "verifying"].includes(x.status))) api.get<ModelsInfo>("/api/models").then(setModels);
+      if (!Object.values(p.items).some((x) => ["queued", "downloading", "verifying"].includes(x.status))) void api.get<ModelsInfo>("/api/models").then(setModels);
     }, 1000);
     return () => clearInterval(timer);
   }, [downloading]);
@@ -61,13 +61,13 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
   const [scanFolder, setScanFolder] = useState("");
   const [scanMsg, setScanMsg] = useState("");
   const [version, setVersion] = useState("");
-  useEffect(() => { appVersion().then(setVersion); }, []);
+  useEffect(() => { void appVersion().then(setVersion); }, []);
 
   const load = () => {
-    api.get<Settings>("/api/settings").then(setSettings);
-    api.get<Hardware>("/api/hardware").then(setHw);
-    api.get<ModelsInfo>("/api/models").then(setModels);
-    api.get<Term[]>("/api/glossary").then(setTerms);
+    void api.get<Settings>("/api/settings").then(setSettings);
+    void api.get<Hardware>("/api/hardware").then(setHw);
+    void api.get<ModelsInfo>("/api/models").then(setModels);
+    void api.get<Term[]>("/api/glossary").then(setTerms);
   };
   useEffect(load, []);
   const patch = async (body: Partial<Settings>) => setSettings(await api.patch<Settings>("/api/settings", body));
@@ -139,7 +139,7 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
                     try {
                       const r = await api.post<{ existing: Existing[] }>("/api/models/scan", { folder: scanFolder });
                       setModels({ ...models, existing: r.existing }); setScanMsg(t("scanResult", { n: r.existing.length }));
-                      api.get<Settings>("/api/settings").then(setSettings);
+                      void api.get<Settings>("/api/settings").then(setSettings);
                     } catch (e) { setScanMsg(String(e).replace(/^Error: /, "")); }
                   }}>{t("scanFolder")}</ActionButton>
                 </div>
@@ -149,7 +149,7 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
                     <span className="col" style={{ gap: 0 }}><strong>{e.label}</strong><span className="muted small" dir="ltr">{e.source} · {e.path}</span></span>
                     <ActionButton className="btn small primary" onClick={async () => {
                       await api.post("/api/models/reuse", { model_id: e.model_id, path: e.path, source: e.source, ollama_name: e.ollama_name });
-                      api.get<ModelsInfo>("/api/models").then(setModels);
+                      void api.get<ModelsInfo>("/api/models").then(setModels);
                     }}>{t("useFile")}</ActionButton>
                   </div>
                 ))}
@@ -164,7 +164,7 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
               {(["system", "light", "dark"] as const).map((th) => (
                 <button key={th} className={`mode-card ${(settings.theme ?? "system") === th ? "on" : ""}`}
                   aria-pressed={(settings.theme ?? "system") === th}
-                  onClick={() => { applyTheme(th); patch({ theme: th }); }}>
+                  onClick={() => { applyTheme(th); void patch({ theme: th }); }}>
                   <span className="radio" /><span className="col" style={{ gap: 0 }}>
                     <strong>{t(th === "system" ? "themeSystem" : th === "light" ? "themeLight" : "themeDark")}</strong>
                     <span className="muted small">{t(th === "system" ? "themeSystemHint" : th === "light" ? "themeLightHint" : "themeDarkHint")}</span></span>
@@ -203,7 +203,7 @@ export default function SettingsView({ go, back }: { go: (v: View) => void; back
                 <input className="input" style={{ flex: "1 1 200px" }} placeholder={t("english")} value={term.en} onChange={(e) => setTerm({ ...term, en: e.target.value })} />
                 <input className="input" style={{ flex: "1 1 200px" }} dir="rtl" placeholder={t("arabic")} value={term.ar} onChange={(e) => setTerm({ ...term, ar: e.target.value })} />
                 <ActionButton className="btn primary" disabled={!term.en.trim() || !term.ar.trim()} onClick={async () => {
-                  await api.post("/api/glossary", term); setTerm({ en: "", ar: "" }); api.get<Term[]>("/api/glossary").then(setTerms); }}>{t("addTerm")}</ActionButton>
+                  await api.post("/api/glossary", term); setTerm({ en: "", ar: "" }); void api.get<Term[]>("/api/glossary").then(setTerms); }}>{t("addTerm")}</ActionButton>
               </div>
               <div className="card" style={{ padding: 0 }}>
                 {terms.map((g) => (

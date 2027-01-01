@@ -53,7 +53,7 @@ type TabProps = Props & { skills: string[]; setSkills: (c: string[]) => void };
 
 function useProfiles() {
   const [profiles, setProfiles] = useState<Profile[]>([]);
-  useEffect(() => { api.get<Profile[]>("/api/profiles").then(setProfiles); }, []);
+  useEffect(() => { void api.get<Profile[]>("/api/profiles").then(setProfiles); }, []);
   return profiles;
 }
 
@@ -80,11 +80,11 @@ function AskTab({ doc, skills, setSkills, onJump, reloadNotes, notes, activeNote
   useEffect(() => {
     if (!doc) return;
     const id = doc.id;
-    loadChat(id);
+    void loadChat(id);
     setError(errors.get(id) ?? "");
     const running = inflight.get(id);
     setBusy(!!running);
-    if (running) running.finally(() => { if (docRef.current === id) { setBusy(false); setError(errors.get(id) ?? ""); loadChat(id); } });
+    if (running) void running.finally(() => { if (docRef.current === id) { setBusy(false); setError(errors.get(id) ?? ""); void loadChat(id); } });
   }, [doc?.id]); // eslint-disable-line
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [rows, busy]);
   useEffect(() => {
@@ -104,7 +104,7 @@ function AskTab({ doc, skills, setSkills, onJump, reloadNotes, notes, activeNote
       .finally(() => inflight.delete(id));
     inflight.set(id, request);
     await request;
-    if (docRef.current === id) { setBusy(false); setError(errors.get(id) ?? ""); loadChat(id); }
+    if (docRef.current === id) { setBusy(false); setError(errors.get(id) ?? ""); void loadChat(id); }
   };
   const saveAsNote = async (a: Answer) => {
     if (!doc) return;
@@ -152,7 +152,7 @@ function AskTab({ doc, skills, setSkills, onJump, reloadNotes, notes, activeNote
               el.style.height = "auto";
               el.style.height = `${Math.min(el.scrollHeight + 2, Math.max(160, window.innerHeight * 0.45))}px`;
             }}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); } }} /></label>
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }} /></label>
         <ActionButton className="btn big primary" disabled={busy || !question.trim()} onClick={send}>{t("send")}</ActionButton>
       </div>
       <div className="muted small" style={{ padding: "0 14px 6px" }}>{t("enterHint")}</div>

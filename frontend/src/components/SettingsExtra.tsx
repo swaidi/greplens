@@ -44,7 +44,7 @@ export function NetworkSettings() {
   const [net, setNet] = useState<{ ethernet: boolean; adapters: string[]; blocked: boolean } | null>(null);
   useEffect(() => {
     const load = () => api.get<typeof net>("/api/network").then(setNet).catch(() => {});
-    load();
+    void load();
     const timer = setInterval(load, 3000);
     return () => clearInterval(timer);
   }, [s?.block_on_ethernet]);

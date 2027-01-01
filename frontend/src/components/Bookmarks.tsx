@@ -30,7 +30,7 @@ export function BookmarksPanel({ docId, page, mine, pdf, reload, jump }: {
             <div className="col" style={{ gap: 6 }}>
               <input className="input" dir="auto" autoFocus defaultValue={b.title} aria-label={t("bmName")}
                 onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); }}
-                onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== b.title) patch(b, { title: v }); }} />
+                onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== b.title) void patch(b, { title: v }); }} />
               <div className="row wrap" style={{ gap: 4 }}>
                 {BM_COLORS.map((c) => <button key={c} className={`pen-dot ${b.color === c ? "on" : ""}`} style={{ background: c, width: 20, height: 20 }}
                   aria-label={`${t("penColor")} ${c}`} aria-pressed={b.color === c} onClick={() => patch(b, { color: c })} />)}

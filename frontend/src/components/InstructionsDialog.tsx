@@ -18,7 +18,7 @@ export default function InstructionsDialog({ workspaceId, onClose }: { workspace
   useEffect(() => { load(); }, [workspaceId]); // eslint-disable-line
   const upload = async (f: File) => {
     setError("");
-    try { await api.upload(`/api/workspaces/${workspaceId}/instructions`, f); load(); }
+    try { await api.upload(`/api/workspaces/${workspaceId}/instructions`, f); void load(); }
     catch (e) { setError(String(e).replace(/^Error: /, "")); }
   };
   const drop = useFileDrop(".txt,.md,.docx,.pdf", async (files) => { for (const f of files) await upload(f); }, { multiple: true });
@@ -34,7 +34,7 @@ export default function InstructionsDialog({ workspaceId, onClose }: { workspace
         </div>
         <p className="muted small" style={{ margin: 0 }}>{t("instructionsHint")}</p>
         <input ref={fileRef} type="file" hidden accept=".txt,.md,.docx,.pdf"
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
         <div className="row wrap"><button className="btn primary" onClick={() => fileRef.current?.click()}>+ {t("addInstructionFile")}</button>
           <span className="muted small">{t("orDropHere")}</span></div>
         {error && <div className="error-box small">{error}</div>}
@@ -47,8 +47,8 @@ export default function InstructionsDialog({ workspaceId, onClose }: { workspace
                 <span className="muted small">{t("chars", { n: f.chars.toLocaleString() })}</span>
                 <button className="btn small" onClick={() => setOpen(open === f.id ? null : f.id)}>{open === f.id ? t("hide") : t("view")}</button>
                 <button className={`toggle ${f.enabled ? "on" : ""}`} aria-pressed={!!f.enabled} aria-label={t("useInstruction")}
-                  onClick={async () => { await api.patch(`/api/instructions/${f.id}`, { enabled: !f.enabled }); load(); }} />
-                <ActionButton className="icon-btn" aria-label={t("delete")} onClick={async () => { await api.del(`/api/instructions/${f.id}`); load(); }}><IconTrash /></ActionButton>
+                  onClick={async () => { await api.patch(`/api/instructions/${f.id}`, { enabled: !f.enabled }); void load(); }} />
+                <ActionButton className="icon-btn" aria-label={t("delete")} onClick={async () => { await api.del(`/api/instructions/${f.id}`); void load(); }}><IconTrash /></ActionButton>
               </div>
               {open === f.id && <pre className="small" dir="auto" style={{ whiteSpace: "pre-wrap", maxHeight: 200, overflow: "auto", margin: 0,
                 background: "var(--soft2)", padding: 8, borderRadius: 6 }}>{f.text.slice(0, 6000)}{f.text.length > 6000 ? "\n…" : ""}</pre>}

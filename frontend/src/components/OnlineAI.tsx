@@ -166,11 +166,11 @@ export function OnlineConnect({ status, onConnected, initial }: { status: Online
             onChange={(e) => { setKey(e.target.value); const d = detect(e.target.value); if (d && !provider) setProvider(d); }}
             onPaste={(e) => {
               const v = e.clipboardData.getData("text");
-              if (v.trim().length > 20) { e.preventDefault(); setKey(v); const d = detect(v); if (d && (!provider || d !== provider)) setProvider(d); connect(v, d ?? provider); }
+              if (v.trim().length > 20) { e.preventDefault(); setKey(v); const d = detect(v); if (d && (!provider || d !== provider)) setProvider(d); void connect(v, d ?? provider); }
             }}
             onKeyDown={(e) => e.key === "Enter" && connect()} />
           <ActionButton className="btn big" disabled={busy} onClick={async () => {
-            try { const v = await navigator.clipboard.readText(); setKey(v); const d = detect(v); if (d) setProvider(d); connect(v, d ?? provider); }
+            try { const v = await navigator.clipboard.readText(); setKey(v); const d = detect(v); if (d) setProvider(d); void connect(v, d ?? provider); }
             catch { keyBox.current?.focus(); }
           }}>{t("paste")}</ActionButton>
           <ActionButton className="btn big primary" disabled={!key.trim() || busy} onClick={() => connect()}>{busy ? t("checking") : t("connect")}</ActionButton>
@@ -313,7 +313,7 @@ export function OnlineProblem() {
   useEffect(() => {
     let live = true;
     const load = () => onlineStatus(true).then((s) => live && setStatus(s)).catch(() => {});
-    load();
+    void load();
     const timer = setInterval(load, 15000);
     return () => { live = false; clearInterval(timer); };
   }, []);

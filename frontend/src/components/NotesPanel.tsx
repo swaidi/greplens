@@ -165,7 +165,7 @@ export function NoteCard({ note: n, number, active, onActive, onJump, reload, on
       </div>
       <div className="row wrap" style={{ gap: 6 }}>
         {onJump && <button className="btn soft small" onClick={(e) => { e.stopPropagation(); onJump(); }}>{t("jump")}</button>}
-        <button className="btn small" onClick={(e) => { e.stopPropagation(); patch({ status: n.status === "open" ? "resolved" : "open" }); }}>
+        <button className="btn small" onClick={(e) => { e.stopPropagation(); void patch({ status: n.status === "open" ? "resolved" : "open" }); }}>
           {n.status === "open" ? t("resolve") : t("reopen")}</button>
         {!writing && <button className="btn small" onClick={(e) => { e.stopPropagation(); setWriting(true); }}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z" /></svg>

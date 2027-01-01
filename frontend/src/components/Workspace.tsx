@@ -123,7 +123,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
     window.addEventListener("gl-open-doc", show);
     return () => window.removeEventListener("gl-open-doc", show);
   }, [docs]);
-  useEffect(() => { loadWs(); }, [loadWs]);
+  useEffect(() => { void loadWs(); }, [loadWs]);
 
   // follow import progress until the document is ready
   useEffect(() => {
@@ -137,7 +137,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   }, [docId]);
   useEffect(() => {
     setSel(null); setActive(null); setSegments([]); setNotes([]); setOutline(null); setOutlineOpen(false); history.clear();
-    if (doc?.status === "ready") { api.get<Segment[]>(`/api/documents/${doc.id}/segments`).then(setSegments); loadNotes(); }
+    if (doc?.status === "ready") { void api.get<Segment[]>(`/api/documents/${doc.id}/segments`).then(setSegments); void loadNotes(); }
   }, [docId, doc?.status, loadNotes]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -151,7 +151,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   const loadMarks = useCallback(async () => {
     if (doc?.status === "ready") setMarks(await api.get<{ mine: Bookmark[]; pdf: PdfMark[] }>(`/api/documents/${doc.id}/bookmarks`));
   }, [doc?.id, doc?.status]);
-  useEffect(() => { setMarks({ mine: [], pdf: [] }); loadMarks(); }, [loadMarks]);
+  useEffect(() => { setMarks({ mine: [], pdf: [] }); void loadMarks(); }, [loadMarks]);
   const openBookmarks = () => { setDrawerTab("bookmarks"); setOutlineOpen(true); };
   const openOutline = async () => {
     setDrawerTab("outline");
@@ -160,7 +160,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
   };
   const clickMark = async (nid: string) => {
     const n = notes.find((x) => x.id === nid);
-    if (n?.mark === "redact") { await notesApi.remove(n); loadNotes(); } else setActive(nid);
+    if (n?.mark === "redact") { await notesApi.remove(n); void loadNotes(); } else setActive(nid);
   };
 
   const segmentFor = (s: Selection): Segment | undefined => {
@@ -208,15 +208,15 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
       if (keep.length) await notesApi.patch(note, { ink: keep });
       else await notesApi.remove(note);
     }
-    if (saved.length) loadNotes();
+    if (saved.length) void loadNotes();
   }, [setPending, loadNotes]);
   const undo = useCallback(async () => {
     if (penPast.current.length) { undoStroke(); return; }
-    if (await history.undo()) loadNotes();
+    if (await history.undo()) void loadNotes();
   }, [penOn, loadNotes]); // eslint-disable-line react-hooks/exhaustive-deps
   const redo = useCallback(async () => {
     if (penFuture.current.length) { redoStroke(); return; }
-    if (await history.redo()) loadNotes();
+    if (await history.redo()) void loadNotes();
   }, [penOn, loadNotes]); // eslint-disable-line react-hooks/exhaustive-deps
   // Ctrl+Z / Ctrl+Y (and Ctrl+Shift+Z); text boxes keep their own typing undo
   useEffect(() => {
@@ -225,8 +225,8 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
       const el = e.target as HTMLElement;
       if (el.closest("textarea, input:not([type=checkbox]):not([type=radio]), [contenteditable=true]")) return;
       const key = e.key.toLowerCase();
-      if (key === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
-      else if (key === "y" || (key === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
+      if (key === "z" && !e.shiftKey) { e.preventDefault(); void undo(); }
+      else if (key === "y" || (key === "z" && e.shiftKey)) { e.preventDefault(); void redo(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -334,7 +334,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
 
   // drag and drop: anywhere in the workspace adds documents; the "Add revised version" button adds a revision
   const docDrop = useFileDrop(DOC_TYPES, async (files) => { for (const f of files) await upload(f); }, { multiple: true });
-  const revDrop = useFileDrop(DOC_TYPES, ([f]) => { if (doc) upload(f, doc.id); }, { disabled: !doc });
+  const revDrop = useFileDrop(DOC_TYPES, ([f]) => { if (doc) void upload(f, doc.id); }, { disabled: !doc });
 
   const onPage = useCallback((n: number, total: number) => setPageInfo([n, total]), []);
   // keep the selection toolbar fully on screen, whatever its width (language, touch sizes)
@@ -435,7 +435,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
       await api.patch(`/api/notes/${n.id}`, { sticky: { x: n.sticky?.x ?? Math.min(a.x + 0.02, 0.7), y: n.sticky?.y ?? a.y + 0.02, open } });
     }
     if (!open) setActive(null);
-    loadNotes();
+    void loadNotes();
   };
   const textMargin = view === "margin" ? (segId: string) => {
     const list = noteList.filter((n) => n.segment_id === segId);
@@ -559,7 +559,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
               <div className="row" style={{ justifyContent: "space-between" }}>
                 <div className="seg" role="tablist">
                   <button role="tab" aria-selected={drawerTab === "outline"} className={drawerTab === "outline" ? "on" : ""}
-                    onClick={() => { setDrawerTab("outline"); if (!outline && doc) api.get<OutlineItem[]>(`/api/documents/${doc.id}/outline`).then(setOutline); }}>{t("outline")}</button>
+                    onClick={() => { setDrawerTab("outline"); if (!outline && doc) void api.get<OutlineItem[]>(`/api/documents/${doc.id}/outline`).then(setOutline); }}>{t("outline")}</button>
                   {doc.kind === "pdf" && <button role="tab" aria-selected={drawerTab === "bookmarks"} className={drawerTab === "bookmarks" ? "on" : ""}
                     onClick={() => setDrawerTab("bookmarks")}>{t("bmTitle")}</button>}
                 </div>
@@ -653,9 +653,9 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
           )}
         </div>
         <input ref={fileRef} type="file" hidden accept={DOC_TYPES}
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) upload(f); e.target.value = ""; }} />
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) void upload(f); e.target.value = ""; }} />
         <input ref={revRef} type="file" hidden accept={DOC_TYPES}
-          onChange={(e) => { const f = e.target.files?.[0]; if (f && doc) upload(f, doc.id); e.target.value = ""; }} />
+          onChange={(e) => { const f = e.target.files?.[0]; if (f && doc) void upload(f, doc.id); e.target.value = ""; }} />
         <button className="btn" data-tour="add-doc" title={t("dropOrPick")} onClick={() => fileRef.current?.click()}><IconPlus />{t("addDocument")}</button>
         <button className="btn" data-tip="instructions" onClick={() => setShowInstructions(true)} title={t("instructionsHint")}>{t("instructionsBtn")}</button>
         {doc && <button className={`btn ${revDrop.active ? "drop-active" : ""}`} data-tour="add-rev" title={t("dropRevision")}
@@ -734,9 +734,9 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
       {sel && !menu && !penOn && (
         <div ref={toolbarRef} className="sel-toolbar" style={toolbarPos ?? { left: 0, top: 0, visibility: "hidden" }} onPointerUp={(e) => e.stopPropagation()}>
           <button className={`tb icon ${tool === "highlight" ? "on" : ""}`} aria-label={t("highlight")} title={t("highlight")}
-            onClick={() => { setTool("highlight"); createNote("highlight"); }}><IconHighlight /></button>
+            onClick={() => { setTool("highlight"); void createNote("highlight"); }}><IconHighlight /></button>
           <button className={`tb icon ${tool === "underline" ? "on" : ""}`} aria-label={t("underline")} title={t("underline")}
-            onClick={() => { setTool("underline"); createNote("underline"); }}><IconUnderline /></button>
+            onClick={() => { setTool("underline"); void createNote("underline"); }}><IconUnderline /></button>
           <span className="sep" />
           {COLORS.map((c) => (
             <button key={c} className="dot-btn" aria-label={c} aria-pressed={color === c} onClick={() => setColor(c)}>
@@ -748,7 +748,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
           <span className="sep" />
           <ActionButton className="tb" onClick={() => createNote(null)}>{t("addNote")}</ActionButton>
           <button className="tb" onClick={() => { setAskPrefill({ text: sel.quote, ts: Date.now() }); setSel(null); }}>{t("askAi")}</button>
-          <button className="tb accent" onClick={() => { translate(sel); setSel(null); }}>{t("translate")}</button>
+          <button className="tb accent" onClick={() => { void translate(sel); setSel(null); }}>{t("translate")}</button>
           {doc?.kind === "pdf" && sel.rects.length > 0 && <ActionButton className="tb" title={t("redactHint")} onClick={() => createNote("redact")}>{t("redact")}</ActionButton>}
         </div>
       )}
@@ -756,12 +756,12 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
       {menu && sel && (
         <div className="ctx-menu" style={{ left: Math.min(menu.x, window.innerWidth - 210), top: Math.min(menu.y, window.innerHeight - 220) }}
           onMouseLeave={() => setMenu(null)}>
-          <button onClick={() => { translate(sel); setMenu(null); setSel(null); }}>{t("translate")}</button>
+          <button onClick={() => { void translate(sel); setMenu(null); setSel(null); }}>{t("translate")}</button>
           <ActionButton onClick={() => createNote("highlight")}>{t("highlight")}</ActionButton>
           <ActionButton onClick={() => createNote("underline")}>{t("underline")}</ActionButton>
           <ActionButton onClick={() => createNote(null)}>{t("addNote")}</ActionButton>
           <button onClick={() => { setAskPrefill({ text: sel.quote, ts: Date.now() }); setMenu(null); setSel(null); }}>{t("askAi")}</button>
-          <button onClick={() => { navigator.clipboard?.writeText(sel.quote); setMenu(null); }}>{t("copy")}</button>
+          <button onClick={() => { void navigator.clipboard?.writeText(sel.quote); setMenu(null); }}>{t("copy")}</button>
           {doc?.kind === "pdf" && sel.rects.length > 0 && <ActionButton onClick={() => createNote("redact")}>{t("redact")}</ActionButton>}
         </div>
       )}
@@ -790,7 +790,7 @@ export default function WorkspaceView({ id, go }: { id: string; go: (v: View) =>
                     if (!doc) return;
                     await notesApi.create({ document_id: doc.id, quote: tr.data!.text, body: `${t("translation")}: ${tr.data!.translation}`,
                       category: "info", page: pageInfo[0] });
-                    loadNotes(); setTr(null);
+                    void loadNotes(); setTr(null);
                   }}>{t("saveAsNote")}</ActionButton>
                   <ActionButton className="btn small" onClick={() => navigator.clipboard?.writeText(tr.data!.translation)}>{t("copy")}</ActionButton>
                 </div>

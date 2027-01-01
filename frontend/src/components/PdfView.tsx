@@ -50,7 +50,7 @@ export default function PdfView({ url, notes, numbers, activeNote, jump, onSelec
       }));
       if (!cancelled) { setPdf(doc); setSizes(list); }
     }).catch((e) => setError(String(e)));
-    return () => { cancelled = true; task.destroy(); };
+    return () => { cancelled = true; void task.destroy(); };
   }, [url]);
 
   useEffect(() => {
@@ -299,7 +299,7 @@ function PdfPage({ pdf, number, scale, width, height, notes, inkNotes, numbers, 
     }
     let cancelled = false;
     let renderTask: { cancel: () => void } | null = null;
-    pdf.getPage(number).then(async (page) => {
+    void pdf.getPage(number).then(async (page) => {
       if (cancelled || !canvasRef.current || !textRef.current) return;
       const viewport = page.getViewport({ scale });
       const ratio = window.devicePixelRatio || 1;

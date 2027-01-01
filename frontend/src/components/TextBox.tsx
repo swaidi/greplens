@@ -70,7 +70,7 @@ export function TextBox({ note, pageW, pageH, active, penOn, onActive, reload, s
 
   const save = (changes: Partial<Note>) => notesApi.patch(note, changes).then(reload);
   const setStyle = (changes: TextStyle) => save({ style: { ...style, ...changes } });
-  const commitText = () => { setEditing(false); if (text !== (note.body ?? "")) save({ body: text }); };
+  const commitText = () => { setEditing(false); if (text !== (note.body ?? "")) void save({ body: text }); };
 
   const down = (mode: "move" | "size") => (e: React.PointerEvent) => {
     if (editing && mode === "move") return;
@@ -93,7 +93,7 @@ export function TextBox({ note, pageW, pageH, active, penOn, onActive, reload, s
   const up = () => {
     const d = drag.current;
     drag.current = null;
-    if (d?.moved) save({ rects: [r.map((v) => Math.round(v * 10000) / 10000)] });
+    if (d?.moved) void save({ rects: [r.map((v) => Math.round(v * 10000) / 10000)] });
   };
 
   const convert = async () => {
@@ -155,7 +155,7 @@ export function TextBox({ note, pageW, pageH, active, penOn, onActive, reload, s
             <ActionButton className="btn small" onClick={async () => { await notesApi.remove(note); onActive(false); reload(); }}>{t("delete")}</ActionButton>
           </div>
           {!hasInk && (text || note.body) && <AiAssist text={editing ? text : note.body ?? ""} documentId={note.document_id}
-            onApply={(v) => { setText(v); save({ body: v }); }} />}
+            onApply={(v) => { setText(v); void save({ body: v }); }} />}
           {converting && (
             <div className="col small" style={{ gap: 4 }}>
               {converting.hint && <span className="muted">{converting.hint}</span>}

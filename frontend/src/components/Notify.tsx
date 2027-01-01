@@ -42,7 +42,7 @@ export function NotifyHost({ go }: { go: (v: View) => void }) {
       } catch { /* the back end is restarting */ }
       if (!stop) window.setTimeout(poll, 3000);
     };
-    poll();
+    void poll();
     return () => { stop = true; };
   }, []);
 
@@ -84,7 +84,7 @@ export function NetBadge() {
       try { setBlocked((await api.get<{ blocked: boolean }>("/api/network")).blocked); } catch { /* restarting */ }
       if (!stop) window.setTimeout(poll, 5000);
     };
-    poll();
+    void poll();
     return () => { stop = true; };
   }, []);
   if (!blocked) return null;

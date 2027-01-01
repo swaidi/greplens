@@ -39,7 +39,7 @@ export default function SkillsSettings() {
   const [busy, setBusy] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
   const load = () => api.get<Skill[]>("/api/profiles").then(setSkills);
-  useEffect(() => { load(); }, []);
+  useEffect(() => { void load(); }, []);
 
   const find = async () => {
     setError(""); setSearching(true); setFound(null);
@@ -84,7 +84,7 @@ export default function SkillsSettings() {
             <IconSearch />{searching ? t("skSearching") : t("skFindBtn")}</ActionButton>
           <span className="grow" />
           <input ref={fileRef} type="file" hidden accept=".md,.txt,.markdown,.zip"
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) checkFile(f); e.target.value = ""; }} />
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) void checkFile(f); e.target.value = ""; }} />
           <button className="btn" onClick={() => fileRef.current?.click()} title={t("skDropHere")}>{t("skFromFile")}</button>
           <button className="btn" onClick={() => setEditing({ name: "", name_ar: "", focus: [], body: "" })}>{t("newSkill")}</button>
         </div>
@@ -142,7 +142,7 @@ export default function SkillsSettings() {
             <textarea className="input" rows={6} dir="auto" value={editing.body ?? ""} onChange={(e) => setEditing({ ...editing, body: e.target.value })} /></label>
           <div className="row"><button className="btn" onClick={() => setEditing(null)}>{t("cancel")}</button>
             <ActionButton className="btn primary" disabled={!editing.name?.trim()} onClick={async () => {
-              await api.post("/api/profiles", editing); setEditing(null); load(); }}>{t("save")}</ActionButton></div>
+              await api.post("/api/profiles", editing); setEditing(null); void load(); }}>{t("save")}</ActionButton></div>
         </div>
       )}
 
@@ -158,11 +158,11 @@ export default function SkillsSettings() {
           {!p.source && <button className="btn small" onClick={() => setEditing({ ...p, id: p.builtin ? undefined : p.id,
             name: p.builtin ? `${p.name} (custom)` : p.name })}>{t("edit")}</button>}
           {!p.builtin && <ActionButton className="icon-btn" aria-label={t("delete")} onClick={async () => {
-            await api.del(`/api/profiles/${p.id}`); load(); }}><IconTrash /></ActionButton>}
+            await api.del(`/api/profiles/${p.id}`); void load(); }}><IconTrash /></ActionButton>}
         </div>
       ))}
 
-      {draft && <SkillApproval draft={draft} onClose={() => setDraft(null)} onAdded={() => { setDraft(null); load(); }} />}
+      {draft && <SkillApproval draft={draft} onClose={() => setDraft(null)} onAdded={() => { setDraft(null); void load(); }} />}
     </div>
   );
 }
