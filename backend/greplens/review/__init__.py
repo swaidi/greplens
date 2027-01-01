@@ -316,14 +316,36 @@ def route(state: ReviewState) -> str:
 
 
 PLACEHOLDER_RE = re.compile(r"\[(?:[A-Z][A-Z ]{1,40}|X{2,}|\d{1,6}(?:\.\d+)?|TBD|TBC|\.{2,}|…)\]|\bTB[DC]\b|_{4,}")
-XREF_RE = re.compile(r"\b(Clause|Sub-Clause|Article)\s+(\d+(?:\.\d+)*)")
+XREF_RE = re.compile(
+    r"\b(Clause|Sub-Clause|Article)\s+(\d+(?:\.\d+)*)"          # English
+    r"|(المادة|البند|الفقرة)\s+([\d٠-٩]+(?:[.٫][\d٠-٩]+)*)")    # Arabic
 AMOUNT_RE = re.compile(r"\b(?:SAR|SR|USD|ريال)\s?\d{1,3}(?:,\d{3})+(?:\.\d+)?|\b\d{1,3}(?:,\d{3}){1,}(?:\.\d+)?\s?(?:SAR|SR|ريال)")
+
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
+
+
+def _western(text: str) -> str:
+    """Arabic-Indic digits and decimal mark to their Western forms, so numbers compare correctly."""
+    return (text or "").translate(_ARABIC_DIGITS).replace("٫", ".")
+
+
+def _label_number(label: str) -> str | None:
+    """The number in an article label, ignoring any title (so 'Article 5 - Payment' gives '5')."""
+    m = re.search(r"\d+(?:\.\d+)*", _western(label))
+    return m.group(0) if m else None
+
+
+def _amount_key(text: str) -> str:
+    """Key an amount by currency and value separately, so SAR 100,000 and USD 100,000 (or 1,000.00) differ."""
+    currency = "SAR" if re.search(r"SAR|SR|ريال", text) else "USD" if "USD" in text else "?"
+    value = re.sub(r"[^\d.]", "", text).strip(".")
+    return f"{currency}|{value}"
 
 
 def cross_checks(state: ReviewState) -> ReviewState:
     segments = segments_of(state["document_id"])
     clauses = {s["clause"] for s in segments if s["clause"]}
-    articles = {s["article"].split()[-1] for s in segments if s["article"]}
+    articles = {n for s in segments if (n := _label_number(s["article"]))}
     amounts: dict[str, list[dict]] = defaultdict(list)
     for seg in segments:
         for m in PLACEHOLDER_RE.finditer(seg["text"]):
@@ -331,14 +353,17 @@ def cross_checks(state: ReviewState) -> ReviewState:
                                   "quote": seg["text"][max(0, m.start() - 40):m.end() + 40].strip(),
                                   "recommendation": f"Complete the placeholder {m.group(0)} before issuing."}, seg)
         for m in XREF_RE.finditer(seg["text"]):
-            kind, number = m.group(1), m.group(2)
-            exists = number in articles if kind == "Article" else (number in clauses or number.split(".")[0] in articles)
+            if m.group(1):
+                kind, number, is_article = m.group(1), m.group(2), m.group(1) == "Article"
+            else:
+                kind, number, is_article = m.group(3), _western(m.group(4)), m.group(3) == "المادة"
+            exists = number in articles if is_article else (number in clauses or number.split(".")[0] in articles)
             if clauses and not exists:
                 _save_finding(state, {"severity": "medium", "category": "General",
                                       "title": f"{kind} {number} is referenced but not found",
                                       "quote": m.group(0), "recommendation": "Check the cross-reference number."}, seg)
         for m in AMOUNT_RE.finditer(seg["text"]):
-            amounts[re.sub(r"\D", "", m.group(0))].append(seg)
+            amounts[_amount_key(m.group(0))].append(seg)
     _formatting_checks(state, segments)
     if state.get("mode") == "compare":
         _missing_articles(state, segments)

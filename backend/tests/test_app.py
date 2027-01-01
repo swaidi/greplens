@@ -1462,3 +1462,23 @@ def test_download_queue_picks_up_late_model(monkeypatch):
     models._state["a"] = {"status": "queued", "done_bytes": 0, "total": 0, "speed": 0, "message": ""}
     models._download_all(Path("/tmp"))
     assert started == ["a", "b"]
+
+
+def test_review_amount_and_xref_helpers():
+    from greplens.review import XREF_RE, _amount_key, _label_number, _western
+    # an amount is keyed by currency and value, so these are no longer treated as the same number
+    assert _amount_key("SAR 100,000") != _amount_key("USD 100,000")
+    assert _amount_key("SAR 1,000.00") != _amount_key("SAR 100,000")
+    assert _amount_key("SAR 100,000") == _amount_key("SR 100,000")
+    # an article label's number is taken, ignoring any title; Arabic-Indic digits normalize
+    assert _label_number("Article 5 - Payment") == "5"
+    assert _label_number("المادة ٥") == "5"
+    assert _western("٥٫١") == "5.1"
+    assert XREF_RE.search("راجع المادة 5 والبند 5.1") is not None
+
+
+def test_safe_color():
+    from greplens.tools import _safe_color
+    assert _safe_color("#1a2b3c") == "#1a2b3c"
+    assert _safe_color("red;}body{display:none}") == "#1D4F91"
+    assert _safe_color(None) == "#1D4F91"
