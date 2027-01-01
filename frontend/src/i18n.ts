@@ -411,6 +411,9 @@ const en = {
   slideN: "Slide {n}",
   speakerNotes: "Speaker notes",
   studyGlossary: "Glossary",
+  crashTitle: "This screen ran into a problem",
+  crashHint: "Your workspaces and notes are safe. You can reload and continue.",
+  crashReload: "Reload GrepLens",
 };
 export type Key = keyof typeof en;
 
@@ -825,6 +828,9 @@ const ar: Record<Key, string> = {
   slideN: "الشريحة {n}",
   speakerNotes: "ملاحظات المتحدث",
   studyGlossary: "المصطلحات",
+  crashTitle: "واجهت هذه الشاشة مشكلة",
+  crashHint: "مساحات العمل والملاحظات آمنة. يمكنك إعادة التحميل والمتابعة.",
+  crashReload: "إعادة تحميل GrepLens",
 };
 
 export const dictionaries = { en, ar };

@@ -3,6 +3,7 @@ import { api } from "./api";
 import { I18n, Lang, translator } from "./i18n";
 import { applyTheme, Theme } from "./theme";
 import Home from "./components/Home";
+import ErrorBoundary from "./components/ErrorBoundary";
 import Tour from "./components/Tour";
 import { FeedbackHost } from "./components/Feedback";
 import { NotifyHost } from "./components/Notify";
@@ -41,12 +42,14 @@ export default function App() {
   if (!view) return null;
   return (
     <I18n.Provider value={i18n}>
+      <ErrorBoundary>
       <Suspense fallback={null}>
       {view.name === "setup" && <Setup onDone={() => setView({ name: "home" })} />}
       {view.name === "home" && <Home go={setView} />}
       {view.name === "settings" && <Settings go={setView} back={view.back ?? { name: "home" }} />}
       {view.name === "workspace" && <WorkspaceView id={view.id} go={setView} />}
       </Suspense>
+      </ErrorBoundary>
       <Tour firstRun={!tourSeen && view.name === "home"} onSeen={() => setTourSeen(true)} />
       <FeedbackHost />
       {view.name !== "setup" && <NotifyHost go={setView} />}
