@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import os
 import re
 import subprocess
@@ -32,6 +33,9 @@ def _log(message: str) -> None:
 
 def _ver(text: str) -> tuple:
     return tuple(int(p) for p in text.lstrip("v").split("-")[0].split(".") if p.isdigit())
+
+
+_digests: dict[str, str] = {}  # asset url -> "sha256:..." digest from the release, for verifying the download
 
 
 def check(force: bool = False) -> dict:
@@ -62,6 +66,8 @@ def check(force: bool = False) -> dict:
         suffixes = (".deb",)
     assets = rel.get("assets", [])
     asset = next((a for s in suffixes for a in assets if a["name"].lower().endswith(s)), None)
+    if asset and asset.get("digest"):  # GitHub gives a "sha256:..." digest for the asset; keep it to verify the download
+        _digests[asset["browser_download_url"]] = asset["digest"]
     result = {"checked": True, "current": __version__, "latest": latest.lstrip("v"),
               "available": bool(latest) and _ver(latest) > _ver(__version__),
               "notes": (rel.get("body") or "")[:2000], "url": rel.get("html_url"),
@@ -111,16 +117,24 @@ def _download_folder() -> Path:
 
 def _download_and_run(asset_url: str) -> None:
     target = _download_folder() / asset_url.rsplit("/", 1)[-1]
+    part = target.with_name(target.name + ".part")  # download here first, then move into place only when complete
     try:
         _log(f"install: downloading {asset_url}")
+        digest = hashlib.sha256()
         with httpx.stream("GET", asset_url, follow_redirects=True, headers={"User-Agent": HEADERS["User-Agent"]},
                           timeout=httpx.Timeout(60, connect=20)) as resp:
             resp.raise_for_status()
             _install["total"] = int(resp.headers.get("content-length") or 0)
-            with open(target, "wb") as fh:
+            with open(part, "wb") as fh:
                 for chunk in resp.iter_bytes(256 * 1024):
                     fh.write(chunk)
+                    digest.update(chunk)
                     _install["done"] += len(chunk)
+        expected = _digests.get(asset_url, "")
+        if expected.startswith("sha256:") and digest.hexdigest() != expected.split(":", 1)[1]:
+            part.unlink(missing_ok=True)
+            raise ValueError("The downloaded update was incomplete or altered, so it was not installed.")
+        os.replace(part, target)  # atomic: no half-written installer is ever left in Downloads
         from . import activity
         activity.log("file", "Saved the update installer", file=str(target))
         if sys.platform == "win32":
@@ -146,6 +160,7 @@ def _download_and_run(asset_url: str) -> None:
         _replace_appimage(target)
         _install["status"] = "started"
     except Exception as exc:
+        part.unlink(missing_ok=True)
         _log(f"install failed: {exc!r}")
         _install.update(status="error", message=f"The update could not be downloaded: {exc}")
         from . import events, problems
@@ -176,8 +191,10 @@ def _replace_appimage(new_file: Path) -> None:
     os.chmod(staged, 0o755)
     os.replace(staged, current)  # the running copy keeps working until it closes
     shell_pid = os.getppid()
+    # Pass the path as an argument ("$1") rather than quoting it into the script, so a path with any
+    # character (including a quote) is handled safely.
     script = (f"sleep 1; kill {shell_pid} {os.getpid()} 2>/dev/null; sleep 2; "
-              f"nohup '{str(current).replace(chr(39), '')}' >/dev/null 2>&1 &")
-    subprocess.Popen(["sh", "-c", script], start_new_session=True, stdin=subprocess.DEVNULL, env=system_env(),
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+              'nohup "$1" >/dev/null 2>&1 &')
+    subprocess.Popen(["sh", "-c", script, "_", str(current)], start_new_session=True, stdin=subprocess.DEVNULL,
+                     env=system_env(), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     _log(f"install: replaced {current}, reopening")
