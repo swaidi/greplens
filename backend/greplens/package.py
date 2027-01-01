@@ -428,8 +428,15 @@ def _import_one(zf: zipfile.ZipFile, manifest_path: str, report: dict) -> None:
     report["workspaces"].append({"workspace_id": ws["id"], "name": ws["name"], **added})
 
 
+# A package is documents plus small notes, so even a large one unpacks to well under this. The cap stops a
+# crafted archive from unpacking to far more than it claims (a "zip bomb") and exhausting memory or disk.
+_MAX_UNCOMPRESSED = 4 * 1024 * 1024 * 1024  # 4 GB across the whole archive
+
+
 def _walk(data: bytes, report: dict, depth: int = 0) -> None:
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        if sum(info.file_size for info in zf.infolist()) > _MAX_UNCOMPRESSED:
+            raise ValueError("This package is too large to import safely.")
         manifests = sorted(n for n in zf.namelist() if posixpath.basename(n) == "manifest.json"
                            and (posixpath.dirname(n) == "" or posixpath.basename(posixpath.dirname(n)) == DATA))
         for m in manifests:
