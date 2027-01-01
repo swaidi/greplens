@@ -82,5 +82,7 @@ jobs:
         run: npm ci
       - name: Linter
         run: npm run lint
+      - name: Tests
+        run: npm test
       - name: Type check and build
         run: npm run build
