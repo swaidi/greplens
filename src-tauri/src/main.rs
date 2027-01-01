@@ -380,10 +380,40 @@ fn watch_pen(window: &tauri::WebviewWindow) {
     });
 }
 
+/// Keep the window on the screen: shrink it if it is larger than the monitor, and pull it fully into view,
+/// so it can never open wider than the screen with the title-bar buttons off the right edge.
+fn fit_to_screen(window: &tauri::WebviewWindow) {
+    let monitor = match window.current_monitor() {
+        Ok(Some(m)) => m,
+        _ => return,
+    };
+    let screen = *monitor.size();
+    let origin = *monitor.position();
+    let margin: u32 = 48; // leave room for the task bar / panel
+    if let Ok(size) = window.outer_size() {
+        let w = size.width.min(screen.width.saturating_sub(margin)).max(380);
+        let h = size.height.min(screen.height.saturating_sub(margin)).max(520);
+        if w != size.width || h != size.height {
+            let _ = window.set_size(tauri::PhysicalSize::new(w, h));
+        }
+    }
+    if let (Ok(size), Ok(pos)) = (window.outer_size(), window.outer_position()) {
+        let max_x = (origin.x + screen.width as i32 - size.width as i32).max(origin.x);
+        let max_y = (origin.y + screen.height as i32 - size.height as i32).max(origin.y);
+        let x = pos.x.clamp(origin.x, max_x);
+        let y = pos.y.clamp(origin.y, max_y);
+        if x != pos.x || y != pos.y {
+            let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+        }
+    }
+}
+
 fn main() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_notification::init())
+        // Remember the window's size and position between launches.
+        .plugin(tauri_plugin_window_state::Builder::default().build())
         .setup(|app| {
             app.manage(Backend(Mutex::new(None)));
             let version = app.package_info().version.to_string();
@@ -403,6 +433,7 @@ fn main() {
             }
 
             let window = app.get_webview_window("main").expect("main window");
+            fit_to_screen(&window);  // never open wider or taller than the screen, nor off its edge
             #[cfg(target_os = "linux")]
             watch_pen(&window);
             watch_events(app.handle().clone());
